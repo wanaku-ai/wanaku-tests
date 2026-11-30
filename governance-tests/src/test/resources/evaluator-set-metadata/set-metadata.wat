@@ -1,5 +1,5 @@
-;; Evaluator-action component: every evaluation calls response.set-metadata(METADATA_KEY, "evaluator-value").
-;; The test replaces METADATA_KEY and KEY_LENGTH before it registers the evaluator.
+;; Set FIRST_KEY first, then set METADATA_KEY to "evaluator-value".
+;; The test replaces both keys and their byte lengths before it registers the evaluator.
 (component
   (import "wanaku:evaluator/response" (instance $response
     (export "set-metadata" (func (param "key" string) (param "value" string)))))
@@ -7,7 +7,8 @@
   (core module $strings
     (memory (export "memory") 1)
     (data (i32.const 0) "METADATA_KEY")
-    (data (i32.const 512) "evaluator-value"))
+    (data (i32.const 512) "evaluator-value")
+    (data (i32.const 544) "FIRST_KEY"))
   (core instance $strings-instance (instantiate $strings))
   (alias core export $strings-instance "memory" (core memory $strings-memory))
   (core func $set-metadata-lowered (canon lower (func $set-metadata) (memory $strings-memory)))
@@ -26,6 +27,7 @@
       (local.get $pointer))
     (func (export "evaluate")
       (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
+      (call $set-metadata (i32.const 544) (i32.const FIRST_LENGTH) (i32.const 512) (i32.const 15))
       (call $set-metadata (i32.const 0) (i32.const KEY_LENGTH) (i32.const 512) (i32.const 15))))
   (core instance $instance (instantiate $processor (with "host" (instance $host))))
   (alias core export $instance "memory" (core memory $memory))
