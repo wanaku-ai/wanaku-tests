@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * An evaluator processor cannot change the routing metadata of a request (wanaku#2041). The
  * processor in {@code evaluator-set-metadata/set-metadata.wat} calls {@code response.set-metadata}
- * with one fixed key. A reserved routing key rejects the call with JSON-RPC {@code -32002}, and the
+ * with two keys. A reserved final key rejects the call with JSON-RPC {@code -32002}, and the
  * call does not reach the upstream. A custom key lets the call continue.
  */
 @Timeout(120)
@@ -33,11 +33,19 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
     Path components;
 
     @ParameterizedTest(name = "reserved key {0}")
-    @ValueSource(strings = {"wanaku.namespace", "wanaku.virtual_namespace", "mcp.method", "mcp.name", "a2a.task"})
+    @ValueSource(
+            strings = {
+                "wanaku.namespace",
+                "wanaku.virtual_namespace",
+                "mcp.method",
+                "mcp.name",
+                "a2a.task",
+                "wanaku.a2a.agent"
+            })
     void enforcedProcessorCannotSetReservedRoutingKey(String reservedKey) throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         registerCaptureForward(NAMESPACE);
-        registerMetadataEvaluator(reservedKey);
+        registerMetadataEvaluator("wanaku.first_key", reservedKey);
 
         McpTestClient client = connect(NAMESPACE);
         client.when()
@@ -56,10 +64,10 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
     }
 
     @Test
-    void enforcedProcessorCanSetCustomKey() throws Exception {
+    void enforcedProcessorCanSetCustomKeyAfterReservedKey() throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         registerCaptureForward(NAMESPACE);
-        registerMetadataEvaluator("wanaku.risk_level");
+        registerMetadataEvaluator("mcp.method", "wanaku.risk_level");
 
         McpTestClient client = connect(NAMESPACE);
         client.when()
@@ -72,12 +80,13 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
         assertThat(captureCounts().toolCalls()).isEqualTo(1);
     }
 
-    @Test
-    void auditModeIgnoresReservedKeyAndForwards() throws Exception {
+    @ParameterizedTest(name = "audit ignores {0}")
+    @ValueSource(strings = {"wanaku.namespace", "mcp.name"})
+    void auditModeIgnoresReservedKeyAndForwards(String reservedKey) throws Exception {
         startGovernedServer(
                 GovernancePolicies.policy(), GovernancePolicies.posture("audit", "allow", "deny", "full", null));
         registerCaptureForward(NAMESPACE);
-        registerMetadataEvaluator("wanaku.namespace");
+        registerMetadataEvaluator("wanaku.first_key", reservedKey);
 
         McpTestClient client = connect(NAMESPACE);
         client.when()
@@ -92,8 +101,10 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
                 .isEqualTo(1);
     }
 
-    private void registerMetadataEvaluator(String key) throws IOException {
+    private void registerMetadataEvaluator(String firstKey, String key) throws IOException {
         String wat = fixture()
+                .replace("FIRST_KEY", firstKey)
+                .replace("FIRST_LENGTH", Integer.toString(firstKey.getBytes(StandardCharsets.UTF_8).length))
                 .replace("METADATA_KEY", key)
                 .replace("KEY_LENGTH", Integer.toString(key.getBytes(StandardCharsets.UTF_8).length));
         Path processor = Files.writeString(components.resolve("set-metadata.wat"), wat);
