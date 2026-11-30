@@ -6,7 +6,7 @@ evaluation calls `wanaku:evaluator/response.block` with the literal message
 LLM, network service, SDK build, or credentials.
 
 The component adapts the response fixture from
-[`wanaku-ai/wanaku`](https://github.com/wanaku-ai/wanaku/blob/main/features/evaluator/tests/fixtures/response.wat).
+[`wanaku-ai/wanaku`](https://raw.githubusercontent.com/wanaku-ai/wanaku/main/features/evaluator/tests/fixtures/response.wat).
 Its exported context matches `features/evaluator/wit/evaluator.wit`.
 
 The MCP CLI plan embeds the compiled component as base64 so the Saci worker

@@ -1375,7 +1375,7 @@ Phase 1 automates option B. To run the tests from Test 1.1 onwards against a loc
 prepare it manually:
 
 Use steps 1 to 4 of the
-[authenticated local deployment guide](https://github.com/wanaku-ai/wanaku/blob/main/deploy/auth/README.md)
+[authenticated local deployment guide](https://raw.githubusercontent.com/wanaku-ai/wanaku/main/deploy/auth/README.md)
 (`deploy/auth/README.md` in the `wanaku-ai/wanaku` repository). Do not do its step 3 (create a user). Step 1.3 of this
 plan creates the test user.
 
