@@ -7,7 +7,7 @@ page to start a run and to read its results.
 ## Test a Wanaku pull request
 
 The `Dispatch Integration Tests` workflow of wanaku-ai/wanaku
-([`dispatch-integration-tests.yml`](https://github.com/wanaku-ai/wanaku/blob/main/.github/workflows/dispatch-integration-tests.yml))
+([`dispatch-integration-tests.yml`](https://raw.githubusercontent.com/wanaku-ai/wanaku/main/.github/workflows/dispatch-integration-tests.yml))
 starts the tests for a pull request in two ways:
 
 - **Automatic.** When a pull request to `main` or to a release branch (for example `0.3.x`) opens, gets new commits,
