@@ -926,10 +926,15 @@ check the HTTP metadata documents.
 
 ### Test 8.1: Protected-resource metadata (RFC 9728)
 
+After the unauthenticated MCP request in Test 1.2 returns HTTP `401`, use the namespaced well-known address to
+find the metadata. This is the fallback for clients that receive no `WWW-Authenticate` challenge. The following
+requests use no token.
+
 ```bash run
-META=$(curl -s "${WANAKU_MCP_BASE_URL}/.well-known/oauth-protected-resource/${WANAKU_MCP_NAMESPACE}/mcp")
-echo "${META}" | jq -e --arg iss "${KEYCLOAK_URL}/realms/${WANAKU_REALM}" \
-  '(.authorization_servers | length) == 1 and .authorization_servers[0] == $iss and .bearer_methods_supported == ["header"]' \
+MCP_PATH="/${WANAKU_MCP_NAMESPACE}/mcp"
+META=$(curl -fsS "${WANAKU_MCP_BASE_URL}/.well-known/oauth-protected-resource${MCP_PATH}")
+echo "${META}" | jq -e --arg iss "${KEYCLOAK_URL}/realms/${WANAKU_REALM}" --arg resource "${WANAKU_MCP_BASE_URL}${MCP_PATH}" \
+  '.resource == $resource and .authorization_servers == [$iss] and .bearer_methods_supported == ["header"]' \
   > /dev/null && echo "PASS: metadata names the Keycloak issuer as authorization server" \
   || echo "FAIL: unexpected metadata: ${META}"
 
@@ -958,6 +963,40 @@ headers, then from `http://` and the `Host` header. Behind a TLS-terminating Ing
 - The output includes `PASS: resource is the default namespace endpoint`.
 - The output includes `PASS: resource is the namespace endpoint`.
 - The output contains no line starting with `FAIL:`.
+
+### Optional deployment check: NGINX protected-resource challenge
+
+Use this check for a deployment with NGINX in front of the MCP oauth2-proxy. Add the map in the NGINX
+`http` context. Add the location directives to the TLS virtual host for the MCP endpoint. Replace
+`https://wanaku.example.com` with the public MCP origin and use the address of your oauth2-proxy.
+
+```nginx
+map $status $wanaku_mcp_challenge {
+    401     'Bearer resource_metadata="https://wanaku.example.com/.well-known/oauth-protected-resource$uri"';
+    default "";
+}
+
+server {
+    listen 443 ssl;
+    server_name wanaku.example.com;
+    ssl_certificate /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location / {
+        proxy_pass http://oauth2-proxy-mcp:4181;
+        add_header WWW-Authenticate $wanaku_mcp_challenge always;
+    }
+}
+```
+
+Set `WANAKU_MCP_BASE_URL` to this public origin. Repeat the unauthenticated MCP request in Test 1.2
+with `-D -` to print the response headers. Repeat the first metadata request in Test 8.1 with
+`-D -` as well.
+
+- The MCP request returns HTTP `401`. Its `WWW-Authenticate` header is
+  `Bearer resource_metadata="<public-origin>/.well-known/oauth-protected-resource/<namespace>/mcp"`.
+- The metadata request returns HTTP `200` with the metadata from Test 8.1. It has no
+  `WWW-Authenticate` header.
 
 ### Test 8.2: OpenID configuration points to the Keycloak issuer
 
