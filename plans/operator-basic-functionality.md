@@ -4,8 +4,8 @@
 
 This test plan verifies the basic functionality of the Wanaku Kubernetes operator on OpenShift. It covers operator
 installation, the `WanakuRouter` lifecycle, the resources that the operator creates, Wanaku Server behavior through
-the Ingresses, authentication through oauth2-proxy, update reconciliation, and the deletion cascade. Wanaku Barn
-and `WanakuServiceCatalog` are covered by [operator-service-catalog.md](operator-service-catalog.md).
+the Ingresses, authentication through oauth2-proxy, update reconciliation, the exposure modes, and the deletion
+cascade. Wanaku Barn and `WanakuServiceCatalog` are covered by [operator-service-catalog.md](operator-service-catalog.md).
 
 **Components under test:**
 
@@ -1405,6 +1405,366 @@ RESTARTS=$(oc get pod "${OPERATOR_POD}" -n "${WANAKU_NAMESPACE}" -o jsonpath='{.
 
 ---
 
+## Phase 8: Exposure Modes
+
+The router still has authentication enabled from Phase 6, so each Ingress targets the oauth2-proxy Service. These
+tests change `spec.exposure` and check the Ingresses, `status.endpoints` and the `ExposureReady` condition. Test 8.6
+restores the exposure of Test 3.1, so Phase 9 can run as before. On OpenShift, the Ingress controller creates a Route
+for each Ingress. The operator does not create Routes.
+
+### Step 8.0: Define the exposure helpers
+
+Run this block in the shared Bash session.
+
+```bash run
+export WANAKU_INFERENCE_HOST="${WANAKU_ROUTER_NAME}-inference-${WANAKU_NAMESPACE}.${OPENSHIFT_APPS_DOMAIN}"
+export WANAKU_A2A_HOST="${WANAKU_ROUTER_NAME}-a2a-${WANAKU_NAMESPACE}.${OPENSHIFT_APPS_DOMAIN}"
+export WANAKU_SHARED_HOST="${WANAKU_ROUTER_NAME}-shared-${WANAKU_NAMESPACE}.${OPENSHIFT_APPS_DOMAIN}"
+
+ingress_backend() { # $1 = Ingress name, $2 = path. Prints "<service>:<port>".
+  oc get ingress "$1" -n "${WANAKU_NAMESPACE}" \
+    -o jsonpath="{.spec.rules[0].http.paths[?(@.path==\"$2\")].backend.service.name}:{.spec.rules[0].http.paths[?(@.path==\"$2\")].backend.service.port.number}"
+}
+
+server_env() { # $1 = variable name
+  oc get deployment "${WANAKU_ROUTER_NAME}-server" -n "${WANAKU_NAMESPACE}" \
+    -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$1\")].value}"
+}
+
+proxy_containers() {
+  oc get deployment "${WANAKU_ROUTER_NAME}-oauth2-proxy" -n "${WANAKU_NAMESPACE}" \
+    -o jsonpath='{.spec.template.spec.containers[*].name}'
+}
+
+# Waits until Ready=True was set for the current spec generation, so a Ready condition from before a patch does not count.
+wait_router_ready() {
+  WRR_END=$(( $(date +%s) + 90 ))
+  while [ "$(date +%s)" -lt "${WRR_END}" ]; do
+    WRR_STATE=$(oc get wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" -o jsonpath='{.metadata.generation}/{.status.conditions[?(@.type=="Ready")].observedGeneration}/{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+    WRR_GEN=${WRR_STATE%%/*}
+    if [ -n "${WRR_GEN}" ] && [ "${WRR_STATE}" = "${WRR_GEN}/${WRR_GEN}/True" ]; then
+      echo "PASS: router Ready for generation ${WRR_GEN}"
+      return 0
+    fi
+    sleep 3
+  done
+  echo "FAIL: router not Ready for its current generation (generation/observedGeneration/status = '${WRR_STATE}')"
+  return 1
+}
+
+# Reads a value and fails when oc fails, so an empty result is a real empty value and not a failed query.
+read_value() { # $1 = kind/name, $2 = jsonpath
+  oc get "$1" -n "${WANAKU_NAMESPACE}" -o jsonpath="$2" 2>/dev/null || { echo "QUERY-FAILED"; return 1; }
+}
+
+# The MCP address that the admin UI shows comes from the management API info route.
+admin_ui_mcp_address() {
+  MCP_PROXY_TOKEN=$(${WANAKU_CLI} auth token --get --unmask --plain 2>/dev/null) || return 1
+  curl --connect-timeout 5 --max-time 15 -s ${CURL_TLS_OPTS} -H "Authorization: Bearer ${MCP_PROXY_TOKEN}" \
+    "$1/api/v1/management/info" | jq -r '.data.mcpPublicUrl // .mcpPublicUrl'
+}
+
+mcp_tool_list_with_token() { # $1 = MCP endpoint URL
+  MCP_PROXY_TOKEN=$(${WANAKU_CLI} auth token --get --unmask --plain 2>/dev/null) || return 1
+  ${WANAKU_CLI} mcp tool list --uri "$1" --token "${MCP_PROXY_TOKEN}" ${WANAKU_CLI_TLS_OPTS} --plain > /dev/null 2>&1
+}
+```
+
+**Expected result:**
+
+- The block defines the `ingress_backend`, `server_env`, `proxy_containers`, `wait_router_ready`, `read_value`,
+  `admin_ui_mcp_address` and `mcp_tool_list_with_token` functions without errors (inferred).
+
+### Test 8.1: Expose the inference and A2A listeners
+
+**Description:** The inference and A2A listeners are not exposed by default. When they get a host, the operator
+creates the `<router>-inference` and `<router>-a2a` Ingresses, adds an oauth2-proxy container for each listener, and
+sets `WANAKU_A2A_PUBLIC_URL` on the Server.
+
+Run these blocks in the shared Bash session. The first block changes the spec and waits for the router. The second
+checks the resources.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge -p "{\"spec\":{\"exposure\":{\"listeners\":{
+  \"inference\":{\"enabled\":true,\"host\":\"${WANAKU_INFERENCE_HOST}\"},
+  \"a2a\":{\"enabled\":true,\"host\":\"${WANAKU_A2A_HOST}\"}}}}}"
+wait_router_ready || return 1
+```
+
+```bash run
+FAIL=0
+PROXY_SERVICE="oauth2-proxy-${WANAKU_ROUTER_NAME}"
+check "inference Ingress backend" "$(ingress_backend "${WANAKU_ROUTER_NAME}-inference" /)" "${PROXY_SERVICE}:4183"
+check "A2A Ingress backend" "$(ingress_backend "${WANAKU_ROUTER_NAME}-a2a" /)" "${PROXY_SERVICE}:4184"
+check "status.endpoints.inference" "$(router_jsonpath '{.status.endpoints.inference}')" "https://${WANAKU_INFERENCE_HOST}/"
+check "status.endpoints.a2a" "$(router_jsonpath '{.status.endpoints.a2a}')" "https://${WANAKU_A2A_HOST}/"
+check "WANAKU_A2A_PUBLIC_URL" "$(server_env WANAKU_A2A_PUBLIC_URL)" "https://${WANAKU_A2A_HOST}/"
+for C in oauth2-proxy-inference oauth2-proxy-a2a; do
+  echo " $(proxy_containers) " | grep -q " ${C} " && echo "PASS: container ${C}" || { echo "FAIL: container ${C} missing"; FAIL=1; }
+done
+PORTS=" $(oc get service "${PROXY_SERVICE}" -n "${WANAKU_NAMESPACE}" -o jsonpath='{.spec.ports[*].port}') "
+for P in 4183 4184; do
+  echo "${PORTS}" | grep -q " ${P} " && echo "PASS: proxy Service port ${P}" || { echo "FAIL: proxy Service port ${P} missing"; FAIL=1; }
+done
+# All four listeners are exposed together, each with its own Ingress, and there is no shared-host Ingress
+check "Ingresses of the router" "$(oc get ingress -n "${WANAKU_NAMESPACE}" -l "app=${WANAKU_ROUTER_NAME}-server" \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}')" \
+  "${WANAKU_ROUTER_NAME}-a2a ${WANAKU_ROUTER_NAME}-inference ${WANAKU_ROUTER_NAME}-management ${WANAKU_ROUTER_NAME}-mcp "
+wait_cr_condition wanakurouter "${WANAKU_ROUTER_NAME}" ExposureReady True Exposed || FAIL=1
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: router Ready for generation`.
+- The output includes `PASS: Ingresses of the router =` with the four per-listener Ingresses.
+- The output includes `PASS: inference Ingress backend = oauth2-proxy-<WANAKU_ROUTER_NAME>:4183`.
+- The output includes `PASS: A2A Ingress backend = oauth2-proxy-<WANAKU_ROUTER_NAME>:4184`.
+- The output includes `PASS: status.endpoints.inference =` and `PASS: status.endpoints.a2a =`.
+- The output includes `PASS: WANAKU_A2A_PUBLIC_URL =`.
+- The output includes `PASS: container oauth2-proxy-inference` and `PASS: container oauth2-proxy-a2a`.
+- The output includes `PASS: proxy Service port 4183` and `PASS: proxy Service port 4184`.
+- The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition ExposureReady=True (reason Exposed)`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 8.2: Verify the inference and A2A proxies
+
+**Description:** Inference and A2A requests without a token get `401`. The A2A agent card path is a public discovery
+document, so the proxy lets it pass without a token. No agent is registered, so the Server answers it with an error
+status `404`.
+
+Run this block in the shared Bash session.
+
+```bash run
+FAIL=0
+http_code() { curl --connect-timeout 5 --max-time 15 -s ${CURL_TLS_OPTS} -o /dev/null -w '%{http_code}' "$@"; }
+check "inference /v1/models without token" "$(http_code "https://${WANAKU_INFERENCE_HOST}/v1/models")" "401"
+check "A2A message without token" "$(http_code -X POST -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"GetTask","params":{"id":"none"}}' \
+  "https://${WANAKU_A2A_HOST}/default/a2a/op-missing-agent")" "401"
+CARD_CODE=$(http_code "https://${WANAKU_A2A_HOST}/default/a2a/op-missing-agent/.well-known/agent-card.json")
+check "agent card of an unknown agent without token" "${CARD_CODE}" "404"
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: inference /v1/models without token = 401`.
+- The output includes `PASS: A2A message without token = 401`.
+- The output includes `PASS: agent card of an unknown agent without token = 404`. A `401` means that the proxy did not
+  let the path pass.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 8.3: Disable the inference and A2A listeners
+
+**Description:** `enabled: false` removes a listener from the exposure. The operator deletes its Ingress, removes it
+from `status.endpoints` and removes its oauth2-proxy container. Without the A2A listener, the Server has no
+`WANAKU_A2A_PUBLIC_URL`.
+
+Run these blocks in the shared Bash session. The first block disables the inference listener, and the second checks
+it. The third removes both listeners, and the fourth checks the A2A resources.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge \
+  -p '{"spec":{"exposure":{"listeners":{"inference":{"enabled":false}}}}}'
+wait_for_deletion ingress "${WANAKU_ROUTER_NAME}-inference" "${WANAKU_NAMESPACE}" 60 || return 1
+```
+
+```bash run
+FAIL=0
+wait_router_ready || return 1
+VALUE=$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.status.endpoints.inference}') || FAIL=1
+check "status.endpoints.inference" "${VALUE}" ""
+CONTAINERS=$(read_value "deployment/${WANAKU_ROUTER_NAME}-oauth2-proxy" '{.spec.template.spec.containers[*].name}') || FAIL=1
+echo " ${CONTAINERS} " | grep -q " oauth2-proxy-inference " \
+  && { echo "FAIL: container oauth2-proxy-inference still present"; FAIL=1; } \
+  || echo "PASS: container oauth2-proxy-inference removed"
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json -p '[
+  {"op":"remove","path":"/spec/exposure/listeners/inference"},
+  {"op":"remove","path":"/spec/exposure/listeners/a2a"}]'
+wait_for_deletion ingress "${WANAKU_ROUTER_NAME}-a2a" "${WANAKU_NAMESPACE}" 60 || return 1
+```
+
+```bash run
+FAIL=0
+wait_router_ready || return 1
+VALUE=$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.status.endpoints.a2a}') || FAIL=1
+check "status.endpoints.a2a" "${VALUE}" ""
+VALUE=$(read_value "deployment/${WANAKU_ROUTER_NAME}-server" '{.spec.template.spec.containers[0].env[?(@.name=="WANAKU_A2A_PUBLIC_URL")].value}') || FAIL=1
+check "WANAKU_A2A_PUBLIC_URL" "${VALUE}" ""
+CONTAINERS=$(read_value "deployment/${WANAKU_ROUTER_NAME}-oauth2-proxy" '{.spec.template.spec.containers[*].name}') || FAIL=1
+echo " ${CONTAINERS} " | grep -q " oauth2-proxy-a2a " \
+  && { echo "FAIL: container oauth2-proxy-a2a still present"; FAIL=1; } \
+  || echo "PASS: container oauth2-proxy-a2a removed"
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: ingress/<WANAKU_ROUTER_NAME>-inference deleted`.
+- The output includes `PASS: ingress/<WANAKU_ROUTER_NAME>-a2a deleted`.
+- The output includes `PASS: status.endpoints.inference = ` and `PASS: status.endpoints.a2a = `.
+- The output includes `PASS: container oauth2-proxy-inference removed` and `PASS: container oauth2-proxy-a2a removed`.
+- The output includes `PASS: WANAKU_A2A_PUBLIC_URL = `.
+- After each change, the output includes `PASS: router Ready for generation`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 8.4: Shared host mode
+
+**Description:** Without `spec.exposure.listeners`, the management and MCP listeners share `spec.exposure.host`. The
+operator creates one Ingress `<router>`. Its path `/default/mcp` goes to the MCP proxy port 4180, and its path `/` goes
+to the management proxy port 4181. Only the MCP endpoint of the `default` namespace is reachable on the shared host.
+The operator deletes the per-listener Ingresses.
+
+Run these blocks in the shared Bash session. The first block changes the spec and waits for the router. The second
+checks the resources and the MCP access.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json -p "[
+  {\"op\":\"remove\",\"path\":\"/spec/exposure/listeners\"},
+  {\"op\":\"add\",\"path\":\"/spec/exposure/host\",\"value\":\"${WANAKU_SHARED_HOST}\"}]"
+FAIL=0
+wait_for_deletion ingress "${WANAKU_ROUTER_NAME}-management" "${WANAKU_NAMESPACE}" 45 || FAIL=1
+wait_for_deletion ingress "${WANAKU_ROUTER_NAME}-mcp" "${WANAKU_NAMESPACE}" 45 || FAIL=1
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+FAIL=0
+wait_router_ready || return 1
+PROXY_SERVICE="oauth2-proxy-${WANAKU_ROUTER_NAME}"
+check "shared Ingress host" "$(oc get ingress "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" -o jsonpath='{.spec.rules[0].host}')" "${WANAKU_SHARED_HOST}"
+check "shared Ingress /default/mcp backend" "$(ingress_backend "${WANAKU_ROUTER_NAME}" /default/mcp)" "${PROXY_SERVICE}:4180"
+check "shared Ingress / backend" "$(ingress_backend "${WANAKU_ROUTER_NAME}" /)" "${PROXY_SERVICE}:4181"
+check "status.endpoints.management" "$(router_jsonpath '{.status.endpoints.management}')" "https://${WANAKU_SHARED_HOST}/"
+check "status.endpoints.mcp" "$(router_jsonpath '{.status.endpoints.mcp}')" "https://${WANAKU_SHARED_HOST}/default/mcp"
+check "WANAKU_MCP_PUBLIC_URL" "$(server_env WANAKU_MCP_PUBLIC_URL)" "https://${WANAKU_SHARED_HOST}"
+mcp_tool_list_with_token "https://${WANAKU_SHARED_HOST}/default/mcp" \
+  && echo "PASS: MCP through the shared host" || { echo "FAIL: MCP through the shared host"; FAIL=1; }
+# The admin UI shows the MCP base URL. status.endpoints.mcp is that URL with the default namespace path.
+check "admin UI MCP address" "$(admin_ui_mcp_address "https://${WANAKU_SHARED_HOST}")/default/mcp" "$(router_jsonpath '{.status.endpoints.mcp}')"
+# Limitation: only /default/mcp goes to the MCP listener. Other paths go to the management listener.
+check "shared Ingress paths" "$(oc get ingress "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" \
+  -o jsonpath='{.spec.rules[0].http.paths[*].path}')" "/default/mcp /"
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: ingress/<WANAKU_ROUTER_NAME>-management deleted` and
+  `PASS: ingress/<WANAKU_ROUTER_NAME>-mcp deleted`.
+- The output includes `PASS: router Ready for generation`.
+- The output includes `PASS: shared Ingress host =`.
+- The output includes `PASS: shared Ingress /default/mcp backend = oauth2-proxy-<WANAKU_ROUTER_NAME>:4180`.
+- The output includes `PASS: shared Ingress / backend = oauth2-proxy-<WANAKU_ROUTER_NAME>:4181`.
+- The output includes `PASS: status.endpoints.management =` and `PASS: status.endpoints.mcp =`.
+- The output includes `PASS: WANAKU_MCP_PUBLIC_URL =`.
+- The output includes `PASS: MCP through the shared host`.
+- The output includes `PASS: admin UI MCP address =`.
+- The output includes `PASS: shared Ingress paths = /default/mcp /`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 8.5: Disable the exposure
+
+**Description:** With `spec.exposure.enabled: false`, the operator deletes all Ingresses of the router. `ExposureReady`
+is `True` with the reason `NotExposed`, and `status.endpoints` is empty. A router without `spec.exposure` has the same
+result: the operator does not create Ingresses unless `spec.exposure` is set.
+
+Run these blocks in the shared Bash session. The first block disables the exposure and waits for the deletion. The
+second checks the condition and the status. The third removes `spec.exposure` and checks the same results.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge -p '{"spec":{"exposure":{"enabled":false}}}'
+wait_for_deletion ingress "${WANAKU_ROUTER_NAME}" "${WANAKU_NAMESPACE}" 60 || return 1
+```
+
+```bash run
+FAIL=0
+wait_cr_condition wanakurouter "${WANAKU_ROUTER_NAME}" ExposureReady True NotExposed || FAIL=1
+VALUE=$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.status.endpoints}') || FAIL=1
+case "${VALUE}" in "" | "map[]" | "{}") VALUE="" ;; esac
+check "status.endpoints" "${VALUE}" ""
+VALUE=$(oc get ingress -n "${WANAKU_NAMESPACE}" -l "app=${WANAKU_ROUTER_NAME}-server" -o name 2>/dev/null) || FAIL=1
+check "Ingresses of the router" "${VALUE}" ""
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+FAIL=0
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json \
+  -p '[{"op":"remove","path":"/spec/exposure"}]' > /dev/null
+wait_router_ready || return 1
+check "spec.exposure" "$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.spec.exposure}')" ""
+check "ExposureReady reason without spec.exposure" \
+  "$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.status.conditions[?(@.type=="ExposureReady")].reason}')" "NotExposed"
+VALUE=$(read_value "wanakurouter/${WANAKU_ROUTER_NAME}" '{.status.endpoints}') || FAIL=1
+case "${VALUE}" in "" | "map[]" | "{}") VALUE="" ;; esac
+check "status.endpoints without spec.exposure" "${VALUE}" ""
+VALUE=$(oc get ingress -n "${WANAKU_NAMESPACE}" -l "app=${WANAKU_ROUTER_NAME}-server" -o name 2>/dev/null) || FAIL=1
+check "Ingresses of the router without spec.exposure" "${VALUE}" ""
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: ingress/<WANAKU_ROUTER_NAME> deleted`.
+- The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition ExposureReady=True (reason NotExposed)`.
+- The output includes `PASS: status.endpoints = `.
+- The output includes `PASS: Ingresses of the router = `.
+- Without `spec.exposure`, the output includes `PASS: router Ready for generation`, `PASS: spec.exposure = `,
+  `PASS: ExposureReady reason without spec.exposure = NotExposed`, `PASS: status.endpoints without spec.exposure = `
+  and `PASS: Ingresses of the router without spec.exposure = `.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 8.6: Restore the per-listener exposure
+
+**Description:** Restore the exposure of Test 3.1. The operator creates the `<router>-management` and `<router>-mcp`
+Ingresses again with the same hosts, so `WANAKU_ROUTER_URL` and `WANAKU_ROUTER_MCP_URL` are valid again.
+
+Run these blocks in the shared Bash session. The first block changes the spec and waits for the router. The second
+checks the endpoints and the MCP access.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json -p "[
+  {\"op\":\"add\",\"path\":\"/spec/exposure\",\"value\":{\"listeners\":{
+    \"management\":{\"host\":\"${WANAKU_ROUTER_NAME}-${WANAKU_NAMESPACE}.${OPENSHIFT_APPS_DOMAIN}\"},
+    \"mcp\":{\"host\":\"${WANAKU_ROUTER_NAME}-mcp-${WANAKU_NAMESPACE}.${OPENSHIFT_APPS_DOMAIN}\"}}}}]"
+wait_router_ready || return 1
+```
+
+```bash run
+FAIL=0
+check "status.endpoints.management" "$(router_jsonpath '{.status.endpoints.management}')" "${WANAKU_ROUTER_URL}/"
+check "status.endpoints.mcp" "$(router_jsonpath '{.status.endpoints.mcp}')" "${WANAKU_ROUTER_MCP_URL}/default/mcp"
+wait_cr_condition wanakurouter "${WANAKU_ROUTER_NAME}" ExposureReady True Exposed || FAIL=1
+mcp_tool_list_with_token "${WANAKU_ROUTER_MCP_URL}/default/mcp" \
+  && echo "PASS: MCP through the MCP Ingress" || { echo "FAIL: MCP through the MCP Ingress"; FAIL=1; }
+check "admin UI MCP address" "$(admin_ui_mcp_address "${WANAKU_ROUTER_URL}")/default/mcp" "$(router_jsonpath '{.status.endpoints.mcp}')"
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: router Ready for generation`.
+- The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition ExposureReady=True (reason Exposed)`.
+- The output includes `PASS: status.endpoints.management =` and `PASS: status.endpoints.mcp =`.
+- The output includes `PASS: MCP through the MCP Ingress`.
+- The output includes `PASS: admin UI MCP address =`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+
+---
+
 ## Phase 9: Deletion and Ownership Cascade
 
 ### Test 9.1: Delete the router and verify the managed resources are removed
@@ -1502,6 +1862,9 @@ echo "PASS: downloaded source assets removed or no download was owned"
 | 7     | 7.3-7.4 | Custom wanaku.yaml through `spec.server.configMapRef`, change rollout  | High     |
 | 7     | 7.6-7.7 | Unusable configuration references, reference removal                   | Medium   |
 | 7     | 7.5     | Operator logs and restarts                                             | Medium   |
+| 8     | 8.0-8.3 | Inference and A2A listeners: Ingresses, proxies, 401, removal          | High     |
+| 8     | 8.4     | Shared host mode                                                       | High     |
+| 8     | 8.5-8.6 | Exposure disabled, per-listener exposure restored                      | High     |
 | 9     | 9.1     | Deletion and ownership cascade                                         | Critical |
 | 10    | 10.1    | Full teardown and local credential removal                             | Critical |
 | 10    | —       | Cleanup                                                                | Critical |
