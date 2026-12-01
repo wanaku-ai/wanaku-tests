@@ -65,9 +65,9 @@ mvn verify -pl governance-tests -am -Dit.test='ToolDispatchContractITCase' -Dfai
 ```
 
 `WasmToolHandlerITCase` registers real WAT components through the handler management API. It checks complete MCP
-results, typed target dispatch, target policy and validation, scoped catalog identity, runtime replacement, removal,
-restart persistence, namespace grants, execution limits, and recursion. The tests use the versioned
-`wanaku:tool-handler@1.0.0` contract and need no separate WASM compiler.
+results, typed target dispatch, target policy and validation, target credential bindings and their redaction, scoped
+catalog identity, runtime replacement, removal, restart persistence, namespace grants, execution limits, and
+recursion. The tests use the versioned `wanaku:tool-handler@1.0.0` contract and need no separate WASM compiler.
 
 ```bash
 mvn verify -pl governance-tests -am -Dit.test='WasmToolHandlerITCase' -Dfailsafe.failIfNoSpecifiedTests=false \
