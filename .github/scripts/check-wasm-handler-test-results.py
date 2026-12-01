@@ -11,6 +11,7 @@ from defusedxml.common import DefusedXmlException
 EXPECTED = {
     "returnsCompleteResultsAndListsRuntimeTools",
     "dispatchPreservesTypedArgumentsAndToolErrors",
+    "dispatchUsesTargetCredentialWithoutExposingIt",
     "targetPolicyDenialPreventsInvocation",
     "targetValidationPreventsInvocation",
     "scopedCatalogPreservesIdentitySchemaAndProvenance",
