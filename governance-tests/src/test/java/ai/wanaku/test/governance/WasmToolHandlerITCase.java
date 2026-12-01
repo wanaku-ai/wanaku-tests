@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import ai.wanaku.test.client.ActionPolicyClient;
 import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.client.NamespaceClient;
@@ -277,6 +278,67 @@ class WasmToolHandlerITCase extends GovernanceTestBase {
             assertError(call(client, "deadline", MAPPER.createObjectNode()), -32603, "timeout");
             assertThat(success(call(client, "healthy", MAPPER.createObjectNode())))
                     .isEqualTo(result);
+        }
+    }
+
+    @Test
+    void guestTrapFailsWithoutPoisoningServer() throws Exception {
+        JsonNode result = MAPPER.readTree("{\"content\":[]}");
+        Path good = WasmHandlerFixtures.result(components, "healthy", result);
+        String trapping = Files.readString(good)
+                .replace("(i32.store (i32.const 0)", "unreachable\n      (i32.store (i32.const 0)");
+        activate(
+                definition("trap", WasmHandlerFixtures.write(components, "trap", trapping)),
+                definition("healthy", good));
+        try (RawMcpClient client = connectRaw(NAMESPACE)) {
+            assertError(call(client, "trap", MAPPER.createObjectNode()), -32603, "execution");
+            assertThat(success(call(client, "healthy", MAPPER.createObjectNode())))
+                    .isEqualTo(result);
+            assertError(call(client, "trap", MAPPER.createObjectNode()), -32603, "execution");
+        }
+    }
+
+    @Test
+    void concurrencyLimitRejectsOverloadInsteadOfWaiting() throws Exception {
+        Path good = WasmHandlerFixtures.result(components, "bounded", MAPPER.readTree("{\"content\":[]}"));
+        String looping = Files.readString(good)
+                .replace("(i32.store (i32.const 0)", "(loop $forever (br $forever))\n      (i32.store (i32.const 0)");
+        ObjectNode busy = definition("busy", WasmHandlerFixtures.write(components, "busy", looping));
+        busy.putObject("limits")
+                .put("fuel", Long.MAX_VALUE)
+                .put("timeout_ms", 3000)
+                .put("max_concurrent", 1);
+        activate(busy);
+        try (RawMcpClient first = connectRaw(NAMESPACE);
+                RawMcpClient second = connectRaw(NAMESPACE)) {
+            CompletableFuture<JsonNode> running = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return call(first, "busy", MAPPER.createObjectNode());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            // The first call holds the only permit until its 3-second deadline expires.
+            Thread.sleep(500);
+            assertThat(running).isNotDone();
+            assertError(call(second, "busy", MAPPER.createObjectNode()), -32603, "limit");
+            assertError(running.get(), -32603, "timeout");
+        }
+    }
+
+    @Test
+    void unavailableTargetForwardPreventsDispatch() throws Exception {
+        activate(proxy("proxy", NAMESPACE, "capture_tool"));
+        captureServer.stop();
+        // A failed refresh keeps the discovered tools but marks the forward unavailable.
+        management("POST", "/api/v1/forwards/capture-fwd-" + NAMESPACE + "/refreshes", null);
+        HttpResponse<String> forward = management("GET", "/api/v1/forwards/capture-fwd-" + NAMESPACE, null);
+        assertStatus(forward, 200);
+        assertThat(MAPPER.readTree(forward.body()).findValue("available").asBoolean())
+                .as("Forward: %s", forward.body())
+                .isFalse();
+        try (RawMcpClient client = connectRaw(NAMESPACE)) {
+            assertError(call(client, "proxy", MAPPER.readTree("{\"payload\":\"unused\"}")), -32603, "unavailable");
         }
     }
 
