@@ -5,10 +5,11 @@ on:
     branches:
       - "main"
     paths-ignore:
-      - README.md
+      - docs/**
+      - '**/*.md'
+      - .github/check-docs.py
+      - .github/workflows/docs.yml
       - LICENSE
-      - CLAUDE.md
-      - AGENTS.md
       - artifacts/**
       - tests/plans/**
       - .*
