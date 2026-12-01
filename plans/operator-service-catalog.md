@@ -6,7 +6,8 @@ This test plan verifies Wanaku Barn deployed by the Wanaku operator on OpenShift
 functionality on top of it. It covers the Barn resources that the operator creates for a `WanakuRouter` with
 `spec.barn.enabled: true`, `WanakuServiceCatalog` management, the service catalog lifecycle with the `wanaku` CLI
 (initialization, route authoring, rule generation, validation, packaging, deployment and listing, a removal and restore
-round trip, templates, deployment instructions and negative tests), disabling and enabling Barn, the removal of the
+round trip, templates, deployment instructions and negative tests), disabling and enabling Barn, a catalog that waits
+for Barn, the deprecated `spec.router` field, an existing Barn PVC, the removal of the
 deployed catalogs and the deletion of the Barn resources.
 
 **Components under test:**
@@ -1561,13 +1562,228 @@ echo "${OUTPUT}" | grep -q "^${OP_CATALOG_NAME}" \
 > **Known issue:** wanaku-ai/wanaku-barn#287. Barn does not become ready after a restart on an existing store. When the
 > Barn readiness response lists the Infinispan caches `catalog-version` and `catalog-version-counter` as failed, this
 > test fails because of that issue: the `BarnAvailable` wait times out and the data check does not run. Any other
-> cause is a new failure. Under the default policy, the run stops here, so Tests 10.1, 11.1 and 12.1 do not run.
+> cause is a new failure. Under the default policy, the run stops here, so Tests 9.3 to 9.5, 10.1, 11.1 and 12.1 do
+> not run.
 
 **Expected result:**
 
 - The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition BarnAvailable=True (reason Available)`.
 - The output includes `PASS: Barn reachable at`.
 - The output includes `PASS: <OP_CATALOG_NAME> is still in Barn after Barn was enabled again`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 9.3: A WanakuServiceCatalog waits while Barn is unavailable
+
+**Description:** A catalog does not fail when Barn is enabled but not available. It reports `Ready=False` with the
+reason `BarnUnavailable`, and the operator checks it again every 15 seconds. The test makes Barn unavailable with an
+image that does not exist. The Barn Deployment uses the `Recreate` strategy, so the old pod stops before the new pod
+starts. The catalog entry `op-wait-catalog` is a second Barn entry with the package of Phase 4. The operator deploys
+each entry under its own `name`.
+
+Step 9.3.0 defines the helper that Tests 9.3 to 9.5 use after each change of the router.
+
+```bash run
+# Waits until Ready=True was set for the current spec generation, so a Ready condition from before a patch does not count.
+wait_router_ready() {
+  WRR_END=$(( $(date +%s) + 90 ))
+  while [ "$(date +%s)" -lt "${WRR_END}" ]; do
+    WRR_STATE=$(oc get wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" -o jsonpath='{.metadata.generation}/{.status.conditions[?(@.type=="Ready")].observedGeneration}/{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+    WRR_GEN=${WRR_STATE%%/*}
+    if [ -n "${WRR_GEN}" ] && [ "${WRR_STATE}" = "${WRR_GEN}/${WRR_GEN}/True" ]; then
+      echo "PASS: router Ready for generation ${WRR_GEN}"
+      return 0
+    fi
+    sleep 3
+  done
+  echo "FAIL: router not Ready for its current generation (generation/observedGeneration/status = '${WRR_STATE}')"
+  return 1
+}
+
+barn_claim() {
+  oc get deployment "${WANAKU_ROUTER_NAME}-barn" -n "${WANAKU_NAMESPACE}" \
+    -o jsonpath='{.spec.template.spec.volumes[?(@.name=="barn-volume")].persistentVolumeClaim.claimName}'
+}
+```
+
+Run these blocks in the shared Bash session. The first block makes Barn unavailable and creates the catalog. The
+second restores the Barn image and waits for Barn. The third waits for the catalog, checks how long it took, and
+removes the catalog.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge \
+  -p '{"spec":{"barn":{"image":"quay.io/wanaku/wanaku-barn-backend:wanaku-tests-missing"}}}'
+wait_cr_condition wanakurouter "${WANAKU_ROUTER_NAME}" BarnAvailable False || return 1
+
+cat <<EOF | oc apply -n "${WANAKU_NAMESPACE}" -f -
+apiVersion: "wanaku.ai/v1alpha1"
+kind: WanakuServiceCatalog
+metadata:
+  name: op-wait-for-barn
+spec:
+  routerRef: ${WANAKU_ROUTER_NAME}
+  catalogs:
+    - name: op-wait-catalog
+      configMapRef: op-test-catalog-data
+EOF
+```
+
+```bash run
+wait_cr_condition wanakuservicecatalog op-wait-for-barn Ready False BarnUnavailable || return 1
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge \
+  -p "{\"spec\":{\"barn\":{\"image\":\"${WANAKU_BARN_IMAGE}\"}}}"
+wait_cr_condition wanakurouter "${WANAKU_ROUTER_NAME}" BarnAvailable True Available || return 1
+export OP_BARN_BACK_AT=$(date +%s)
+```
+
+```bash run
+wait_cr_condition wanakuservicecatalog op-wait-for-barn Ready True ReconciliationSucceeded || return 1
+OP_RECOVERY_SECONDS=$(( $(date +%s) - OP_BARN_BACK_AT ))
+# The operator checks again every 15 seconds. Allow one more interval for the deployment to Barn.
+[ "${OP_RECOVERY_SECONDS}" -le 45 ] \
+  && echo "PASS: the catalog became Ready ${OP_RECOVERY_SECONDS}s after Barn" \
+  || { echo "FAIL: the catalog became Ready ${OP_RECOVERY_SECONDS}s after Barn, expected at most 45s"; return 1; }
+oc delete wanakuservicecatalog op-wait-for-barn -n "${WANAKU_NAMESPACE}" --timeout=60s
+wait_for_deletion wanakuservicecatalog op-wait-for-barn "${WANAKU_NAMESPACE}" 30 || return 1
+```
+
+**Expected result:**
+
+- The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition BarnAvailable=False`.
+- The output includes `PASS: wanakuservicecatalog/op-wait-for-barn condition Ready=False (reason BarnUnavailable)`.
+- The output includes `PASS: wanakurouter/<WANAKU_ROUTER_NAME> condition BarnAvailable=True (reason Available)`.
+- The output includes `PASS: wanakuservicecatalog/op-wait-for-barn condition Ready=True (reason ReconciliationSucceeded)`.
+- The output includes `PASS: the catalog became Ready`.
+- The output reports `PASS:` for deletion of `wanakuservicecatalog/op-wait-for-barn`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 9.4: The deprecated `spec.router` field deploys Barn
+
+**Description:** The operator reads the deprecated `spec.router` field when `spec.barn` is not set. Barn keeps its
+Service, `status.barnUrl` and the Server plugin configuration. It uses the same `<router>-barn-data` PVC, so the
+catalog from Phase 4 is still in Barn. The last block restores `spec.barn`.
+
+Run these blocks in the shared Bash session. The first block replaces `spec.barn` with `spec.router` and waits for
+the router. The second checks the Barn resources and data. The third restores `spec.barn`.
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json -p "[
+  {\"op\":\"remove\",\"path\":\"/spec/barn\"},
+  {\"op\":\"add\",\"path\":\"/spec/router\",\"value\":{\"enabled\":true,\"image\":\"${WANAKU_BARN_IMAGE}\"}}]"
+wait_router_ready || return 1
+```
+
+```bash run
+FAIL=0
+check "spec.barn" "$(router_jsonpath '{.spec.barn}')" ""
+check "spec.router.enabled" "$(router_jsonpath '{.spec.router.enabled}')" "true"
+check "Barn data claim" "$(barn_claim)" "${WANAKU_ROUTER_NAME}-barn-data"
+check "status.barnUrl" "$(router_jsonpath '{.status.barnUrl}')" "http://barn-${WANAKU_ROUTER_NAME}:8080"
+oc get service "barn-${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" > /dev/null 2>&1 \
+  && echo "PASS: Barn Service exists" || { echo "FAIL: Barn Service is missing"; FAIL=1; }
+oc get configmap "${WANAKU_ROUTER_NAME}-server-config" -n "${WANAKU_NAMESPACE}" > /dev/null 2>&1 \
+  && echo "PASS: Server configuration ConfigMap exists" || { echo "FAIL: Server configuration ConfigMap is missing"; FAIL=1; }
+start_barn_port_forward || return 1
+OUTPUT=$(${WANAKU_CLI} service catalog list --host "${WANAKU_ROUTER_URL}" ${WANAKU_CLI_TLS_OPTS} --no-auth --plain 2>&1)
+stop_barn_port_forward
+echo "${OUTPUT}" | grep -q "^${OP_CATALOG_NAME}" \
+  && echo "PASS: ${OP_CATALOG_NAME} is in Barn with spec.router" \
+  || { echo "FAIL: Barn data was lost"; echo "${OUTPUT}"; FAIL=1; }
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json -p "[
+  {\"op\":\"remove\",\"path\":\"/spec/router\"},
+  {\"op\":\"add\",\"path\":\"/spec/barn\",\"value\":{\"enabled\":true,\"image\":\"${WANAKU_BARN_IMAGE}\",\"storage\":{\"size\":\"1Gi\"}}}]"
+wait_router_ready || return 1
+```
+
+**Expected result:**
+
+- After each change, the output includes `PASS: router Ready for generation`.
+- The output includes `PASS: spec.barn = ` and `PASS: spec.router.enabled = true`.
+- The output includes `PASS: Barn data claim = <WANAKU_ROUTER_NAME>-barn-data`.
+- The output includes `PASS: status.barnUrl =`.
+- The output includes `PASS: Barn Service exists` and `PASS: Server configuration ConfigMap exists`.
+- The output includes `PASS: <OP_CATALOG_NAME> is in Barn with spec.router`.
+- The output contains no line starting with `FAIL:`.
+- The commands exit with code 0.
+
+### Test 9.5: Barn uses an existing PVC
+
+**Description:** With `spec.barn.storage.existingClaim`, the Barn pod mounts that PVC. The operator does not take
+ownership of it, and it keeps the `<router>-barn-data` PVC. When the test removes the reference, Barn uses
+`<router>-barn-data` again, and the catalog from Phase 4 is still there. The test creates a PVC with a name that is
+unique to the run, and it deletes only that PVC.
+
+Run these blocks in the shared Bash session. The first block creates the PVC and points Barn at it. The second checks
+the mount and the ownership. The third removes the reference. The fourth checks the Barn data. The fifth deletes the
+PVC.
+
+```bash run
+export OP_USER_BARN_PVC="${WANAKU_ROUTER_NAME}-user-barn-$(date +%s)"
+oc get pvc "${OP_USER_BARN_PVC}" -n "${WANAKU_NAMESPACE}" > /dev/null 2>&1 \
+  && { echo "FAIL: PVC ${OP_USER_BARN_PVC} already exists"; return 1; }
+cat <<EOF | oc create -n "${WANAKU_NAMESPACE}" -f - || return 1
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${OP_USER_BARN_PVC}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+EOF
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=merge \
+  -p "{\"spec\":{\"barn\":{\"storage\":{\"existingClaim\":\"${OP_USER_BARN_PVC}\"}}}}"
+wait_router_ready || return 1
+```
+
+```bash run
+FAIL=0
+check "Barn data claim" "$(barn_claim)" "${OP_USER_BARN_PVC}"
+check "existing PVC owner references" "$(oc get pvc "${OP_USER_BARN_PVC}" -n "${WANAKU_NAMESPACE}" \
+  -o jsonpath='{.metadata.ownerReferences}')" ""
+oc get pvc "${WANAKU_ROUTER_NAME}-barn-data" -n "${WANAKU_NAMESPACE}" > /dev/null 2>&1 \
+  && echo "PASS: <router>-barn-data PVC kept" || { echo "FAIL: <router>-barn-data PVC was deleted"; FAIL=1; }
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+oc patch wanakurouter "${WANAKU_ROUTER_NAME}" -n "${WANAKU_NAMESPACE}" --type=json \
+  -p '[{"op":"remove","path":"/spec/barn/storage/existingClaim"}]' > /dev/null
+wait_router_ready || return 1
+```
+
+```bash run
+FAIL=0
+check "Barn data claim" "$(barn_claim)" "${WANAKU_ROUTER_NAME}-barn-data"
+start_barn_port_forward || return 1
+OUTPUT=$(${WANAKU_CLI} service catalog list --host "${WANAKU_ROUTER_URL}" ${WANAKU_CLI_TLS_OPTS} --no-auth --plain 2>&1)
+stop_barn_port_forward
+echo "${OUTPUT}" | grep -q "^${OP_CATALOG_NAME}" \
+  && echo "PASS: ${OP_CATALOG_NAME} is in Barn after the existing PVC was removed" \
+  || { echo "FAIL: Barn data was lost"; echo "${OUTPUT}"; FAIL=1; }
+[ "${FAIL}" -eq 0 ] || return 1
+```
+
+```bash run
+oc delete pvc "${OP_USER_BARN_PVC}" -n "${WANAKU_NAMESPACE}" --wait=false > /dev/null || return 1
+wait_for_deletion pvc "${OP_USER_BARN_PVC}" "${WANAKU_NAMESPACE}" 90 || return 1
+```
+
+**Expected result:**
+
+- After each change, the output includes `PASS: router Ready for generation`.
+- The output includes `PASS: Barn data claim = <WANAKU_ROUTER_NAME>-user-barn-<timestamp>`, and later
+  `PASS: Barn data claim = <WANAKU_ROUTER_NAME>-barn-data`.
+- The output includes `PASS: existing PVC owner references = `.
+- The output includes `PASS: <router>-barn-data PVC kept`.
+- The output includes `PASS: <OP_CATALOG_NAME> is in Barn after the existing PVC was removed`.
+- The output includes `PASS: pvc/<WANAKU_ROUTER_NAME>-user-barn-<timestamp> deleted`.
 - The output contains no line starting with `FAIL:`.
 - The commands exit with code 0.
 
@@ -1718,6 +1934,8 @@ echo "PASS: downloaded source assets removed or no download was owned"
 | 7     | 7.1-7.4   | Templates (list, echo-tool instantiation, substituted value), instructions  | High     |
 | 8     | 8.1-8.10  | CLI negative tests, removal of the CLI test catalogs                        | High     |
 | 9     | 9.1-9.2   | Disable and enable Barn, data kept                                          | High     |
+| 9     | 9.3       | Catalog waits while Barn is unavailable (`BarnUnavailable`)                 | High     |
+| 9     | 9.4-9.5   | Deprecated `spec.router` field, `spec.barn.storage.existingClaim`           | Medium   |
 | 10    | 10.1      | Operator logs and restarts                                                  | Medium   |
 | 11    | 11.1      | Catalog removed from Barn on CR deletion                                    | High     |
 | 12    | 12.1      | Deletion of the Barn resources                                              | Critical |
