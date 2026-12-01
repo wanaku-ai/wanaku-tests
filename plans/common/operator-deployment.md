@@ -70,7 +70,7 @@ Run this block in the shared Bash session so variables and helper functions rema
 A failing block uses `return 1` to preserve the session for diagnostics and cleanup.
 
 ```bash run
-HELM_CRD_FLAGS=()
+CRDS_INSTALL=true
 for CRD in wanakurouters.wanaku.ai wanakuservicecatalogs.wanaku.ai wanakusemanticrouters.wanaku.ai wanakuintegrations.wanaku.ai; do
   if ! CRD_FOUND=$(oc get crd "${CRD}" --ignore-not-found -o name); then
     echo "FAIL: cannot read CRD ${CRD}"
@@ -86,7 +86,7 @@ for CRD in wanakurouters.wanaku.ai wanakuservicecatalogs.wanaku.ai wanakusemanti
   if [ -n "${OWNER_RELEASE}" ] && [ -n "${OWNER_NAMESPACE}" ] && [ "${OWNER_NAMESPACE}" != "${WANAKU_NAMESPACE}" ] \
     && helm status "${OWNER_RELEASE}" --namespace "${OWNER_NAMESPACE}" > /dev/null 2>&1; then
     echo "SKIP: CRD ${CRD} belongs to the installed release ${OWNER_RELEASE} in ${OWNER_NAMESPACE}"
-    HELM_CRD_FLAGS=(--set crds.install=false)
+    CRDS_INSTALL=false
     continue
   fi
 
@@ -114,8 +114,9 @@ If `oc apply` or `kubectl apply` changed the CRDs, Helm 4 stops with `conflict w
 The `--force-conflicts` option makes Helm take the ownership of the CRD fields. Helm 3 does not have this option.
 
 ```bash run
+HELM_FORCE_CONFLICTS=""
 if helm version --short | grep -q '^v4'; then
-  HELM_CRD_FLAGS+=(--force-conflicts)
+  HELM_FORCE_CONFLICTS=true
 fi
 
 helm install wanaku-operator \
@@ -123,7 +124,8 @@ helm install wanaku-operator \
   --namespace "${WANAKU_NAMESPACE}" \
   --set app.image="${WANAKU_OPERATOR_IMAGE}" \
   --set app.imagePullPolicy="${WANAKU_OPERATOR_PULL_POLICY}" \
-  "${HELM_CRD_FLAGS[@]}"
+  --set crds.install="${CRDS_INSTALL:-true}" \
+  ${HELM_FORCE_CONFLICTS:+--force-conflicts}
 ```
 
 **Expected output:** Helm prints a success message containing `STATUS: deployed`.
