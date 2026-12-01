@@ -11,7 +11,11 @@ import java.util.List;
 import java.util.Map;
 import ai.wanaku.test.client.ActionPolicyClient;
 import ai.wanaku.test.client.AuditClient;
+import ai.wanaku.test.client.NamespaceClient;
 import ai.wanaku.test.client.RawMcpClient;
+import ai.wanaku.test.config.TestConfiguration;
+import ai.wanaku.test.managers.MockMcpServerManager;
+import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -29,6 +33,10 @@ class WasmToolHandlerITCase extends GovernanceTestBase {
     private static final String NAMESPACE = "wasm-handler";
     private static final String HANDLERS = "/api/v1/tool-handlers";
     private static final String TARGET = "capture_structured_tool";
+    private static final String CREDENTIAL_FORWARD = "wasm-credential-forward";
+    private static final String CREDENTIAL_BINDING = "wasm-credential-binding";
+    private static final String SECRET_VARIABLE = "WANAKU_WASM_HANDLER_TEST_TOKEN";
+    private static final String SECRET = "synthetic-wasm-handler-token-333";
 
     @TempDir
     Path components;
@@ -50,6 +58,13 @@ class WasmToolHandlerITCase extends GovernanceTestBase {
         }
         assertStatus(response, 200);
         registerCaptureForward(NAMESPACE);
+    }
+
+    @Override
+    protected void configureCaptureServer(MockMcpServerManager capture) {
+        // The capture tool echoes a matching bearer token, so a leak shows up in the MCP result.
+        capture.addSystemProperty("capture.synthetic-authorization", "true");
+        capture.addEnvironmentVariable("CAPTURE_SYNTHETIC_PRIMARY_TOKEN", SECRET);
     }
 
     @AfterEach
@@ -276,6 +291,86 @@ class WasmToolHandlerITCase extends GovernanceTestBase {
             assertThat(response.path("error").path("message").asText()).contains("recurs");
             assertThat(captureCounts().toolCalls()).isZero();
         }
+    }
+
+    @Test
+    void dispatchUsesTargetCredentialWithoutExposingIt() throws Exception {
+        restartWithCredentialBinding();
+        NamespaceClient namespaces = new NamespaceClient(server.getBaseUrl(), null);
+        if (!namespaces.exists(NAMESPACE)) {
+            namespaces.create(NAMESPACE);
+        }
+        ObjectNode forward = MAPPER.createObjectNode()
+                .put("name", CREDENTIAL_FORWARD)
+                .put("namespace", NAMESPACE)
+                .put("address", captureServer.getMcpUrl());
+        forward.putObject("credentialBindings").put("invocation", CREDENTIAL_BINDING);
+        assertThat(management("POST", "/api/v1/forwards", forward).statusCode()).isIn(200, 201);
+        waitForToolDiscovery(NAMESPACE, CAPTURE_TOOL);
+        activate(proxy("secured-proxy", NAMESPACE, CAPTURE_TOOL));
+
+        try (RawMcpClient client = connectRaw(NAMESPACE)) {
+            JsonNode result = success(call(client, "secured-proxy", MAPPER.readTree("{\"payload\":\"via-handler\"}")));
+            assertThat(result.path("content").get(0).path("text").asText())
+                    .as("The guest and the client get the redacted target result")
+                    .contains("payload=via-handler", "<redacted>")
+                    .doesNotContain(SECRET);
+        }
+        assertThat(captureCounts().toolCalls()).isEqualTo(1);
+        assertThat(captureAuthorization().path("tool").asText())
+                .as("The target call carries the binding's credential")
+                .isEqualTo("primary");
+        try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            JsonNode credentialEvents = audit.listEvents(
+                            Map.of("operation", "credential/invocation", "target", CREDENTIAL_FORWARD))
+                    .path("events");
+            assertThat(credentialEvents).isNotEmpty().allSatisfy(event -> assertThat(
+                            event.path("decision").asText())
+                    .isEqualTo("allow"));
+            assertThat(audit.listEvents(Map.of()).toString()).doesNotContain(SECRET);
+        }
+        assertThat(Files.readString(server.getLogFile().toPath())).doesNotContain(SECRET);
+    }
+
+    private void restartWithCredentialBinding() throws Exception {
+        String binding =
+                """
+                bindings:
+                  - id: %s
+                    forward_id: %s
+                    origin: "%s"
+                    mechanism: {type: bearer}
+                    secret_refs: ["env:%s"]
+                    allowed_purposes: [invocation]
+                    restrictions:
+                      namespaces: [%s]
+                """
+                        .formatted(
+                                CREDENTIAL_BINDING,
+                                CREDENTIAL_FORWARD,
+                                captureServer.getBaseUrl(),
+                                SECRET_VARIABLE,
+                                NAMESPACE);
+        TestConfiguration config =
+                server.getConfig().toBuilder().extraWanakuConfig(binding).build();
+        server.stop();
+        server = new WanakuServerManager(config);
+        server.prepare();
+        server.addEnvironmentVariable(SECRET_VARIABLE, SECRET);
+        server.setLogContext("wanaku-server", getClass().getSimpleName(), "credential-server");
+        server.start(getClass().getSimpleName());
+    }
+
+    private JsonNode captureAuthorization() throws Exception {
+        HttpResponse<String> response = http.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(captureServer.getBaseUrl() + "/capture/authorization"))
+                        .timeout(Duration.ofSeconds(10))
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertStatus(response, 200);
+        return MAPPER.readTree(response.body());
     }
 
     private ObjectNode definition(String name, Path component) {
