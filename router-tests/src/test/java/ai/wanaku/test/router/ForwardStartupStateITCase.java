@@ -147,6 +147,11 @@ class ForwardStartupStateITCase {
                 .as("startup discovery of the restored forward: %s", restored)
                 .isTrue();
         List<JsonNode> tools = toolsOf(API_FORWARD);
+        assertThat(tools)
+                .extracting(tool -> tool.path("name").asText())
+                .as("each rediscovered tool appears once")
+                .doesNotHaveDuplicates()
+                .contains(ENABLED_TOOL, DISABLED_TOOL);
         assertThat(tools).anySatisfy(tool -> {
             assertThat(tool.path("name").asText()).isEqualTo(ENABLED_TOOL);
             assertThat(tool.path("enabled").asBoolean()).isTrue();
@@ -187,8 +192,12 @@ class ForwardStartupStateITCase {
     }
 
     private List<JsonNode> toolsOf(String forwardId) throws Exception {
+        HttpResponse<String> response = request("GET", "/api/v1/tools", null);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        JsonNode listed = data(response);
+        assertThat(listed.isArray()).as(response.body()).isTrue();
         List<JsonNode> tools = new ArrayList<>();
-        data(request("GET", "/api/v1/tools", null)).forEach(tool -> {
+        listed.forEach(tool -> {
             if (forwardId.equals(tool.path("forwardId").asText())) {
                 tools.add(tool);
             }
