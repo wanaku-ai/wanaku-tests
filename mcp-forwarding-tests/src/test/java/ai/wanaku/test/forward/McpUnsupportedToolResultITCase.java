@@ -3,9 +3,11 @@ package ai.wanaku.test.forward;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.awaitility.Awaitility;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.client.RawMcpClient;
+import ai.wanaku.test.utils.PortUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -23,10 +25,14 @@ class McpUnsupportedToolResultITCase extends McpForwardingTestBase {
         assumeThat(testNamespaceName).as("Test namespace must be available").isNotNull();
 
         ObjectMapper mapper = new ObjectMapper();
-        HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger toolCalls = new AtomicInteger();
+        HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", PortUtils.findAvailablePort()), 0);
         upstream.createContext("/mcp", exchange -> {
             try (exchange) {
                 JsonNode request = mapper.readTree(exchange.getRequestBody());
+                if ("tools/call".equals(request.path("method").asText())) {
+                    toolCalls.incrementAndGet();
+                }
                 String result =
                         switch (request.path("method").asText()) {
                             case "initialize" ->
@@ -81,13 +87,17 @@ class McpUnsupportedToolResultITCase extends McpForwardingTestBase {
                      "params":{"name":"unsupported_result","arguments":{}}}
                     """);
 
+            assertThat(toolCalls.get()).isEqualTo(1);
             assertThat(response.statusCode()).isEqualTo(200);
             JsonNode envelope = mapper.readTree(response.body());
             assertThat(envelope.path("id").asText()).isEqualTo("unsupported-result");
             assertThat(envelope.has("result")).isFalse();
             JsonNode error = envelope.path("error");
             assertThat(error.path("code").asInt()).isEqualTo(-32603);
-            assertThat(error.path("message").asText()).contains("tools/call failed", "tool=unsupported_result");
+            assertThat(error.path("message").asText())
+                    .contains("tools/call failed", "tool=unsupported_result")
+                    .endsWith(
+                            "unsupported MCP tool result: the result is malformed or contains an unsupported content type");
         } finally {
             upstream.stop(0);
         }

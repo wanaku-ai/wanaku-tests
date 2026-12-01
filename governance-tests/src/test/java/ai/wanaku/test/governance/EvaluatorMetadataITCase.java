@@ -39,6 +39,7 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
                 "wanaku.virtual_namespace",
                 "mcp.method",
                 "mcp.name",
+                "mcp.id",
                 "a2a.task",
                 "wanaku.a2a.agent"
             })
@@ -64,10 +65,10 @@ class EvaluatorMetadataITCase extends GovernanceTestBase {
     }
 
     @Test
-    void enforcedProcessorCanSetCustomKeyAfterReservedKey() throws Exception {
+    void enforcedProcessorCanSetCustomKey() throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         registerCaptureForward(NAMESPACE);
-        registerMetadataEvaluator("mcp.method", "wanaku.risk_level");
+        registerMetadataEvaluator("wanaku.first_key", "wanaku.risk_level");
 
         McpTestClient client = connect(NAMESPACE);
         client.when()

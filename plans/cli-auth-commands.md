@@ -968,7 +968,10 @@ headers, then from `http://` and the `Host` header. Behind a TLS-terminating Ing
 
 Use this check for a deployment with NGINX in front of the MCP oauth2-proxy. Add the map in the NGINX
 `http` context. Add the location directives to the TLS virtual host for the MCP endpoint. Replace
-`https://wanaku.example.com` with the public MCP origin and use the address of your oauth2-proxy.
+`https://wanaku.example.com` with the public MCP origin. Replace both upstream hostnames with addresses
+that NGINX can reach. Use port `4180` for the operator MCP proxy or `4181` for the Docker Compose MCP proxy.
+Use the Wanaku MCP listener on port `8081` for protected-resource metadata. If `WANAKU_MCP_PUBLIC_URL`
+is set, set it to this same public origin.
 
 ```nginx
 map $status $wanaku_mcp_challenge {
@@ -982,8 +985,16 @@ server {
     ssl_certificate /path/to/fullchain.pem;
     ssl_certificate_key /path/to/privkey.pem;
 
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    location ~ ^/\.well-known/oauth-protected-resource/[^/]+/mcp$ {
+        proxy_pass http://wanaku-server:8081;
+    }
+
     location / {
-        proxy_pass http://oauth2-proxy-mcp:4181;
+        proxy_pass http://oauth2-proxy-mcp:4180;
         add_header WWW-Authenticate $wanaku_mcp_challenge always;
     }
 }
