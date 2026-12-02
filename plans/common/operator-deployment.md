@@ -66,6 +66,10 @@ install.
 Only one Helm release can own the CRDs. If the release that owns a CRD is still installed in a different namespace,
 the block does not adopt the CRD. The install then sets `crds.install=false` and uses the CRDs of that release.
 
+If `oc apply` or `kubectl apply` changed the CRDs, Helm 4 stops with `conflict with "kubectl-client-side-apply"`.
+The `--force-conflicts` option makes Helm take the ownership of the CRD fields. Helm 3 does not have this option.
+
+The adoption and the install are in one block, because the install uses the `CRDS_INSTALL` value of the adoption.
 Run this block in the shared Bash session so variables and helper functions remain available.
 A failing block uses `return 1` to preserve the session for diagnostics and cleanup.
 
@@ -102,18 +106,13 @@ for CRD in wanakurouters.wanaku.ai wanakuservicecatalogs.wanaku.ai wanakusemanti
   fi
   echo "PASS: CRD ${CRD} adopted by wanaku-operator in ${WANAKU_NAMESPACE}"
 done
-```
 
-**Expected result:**
+# Show the ownership that Helm checks, so that a failed install shows the cause
+for CRD in wanakurouters.wanaku.ai wanakuservicecatalogs.wanaku.ai wanakusemanticrouters.wanaku.ai wanakuintegrations.wanaku.ai; do
+  oc get crd "${CRD}" --ignore-not-found -o jsonpath='{.metadata.name} managed-by={.metadata.labels.app\.kubernetes\.io/managed-by} release={.metadata.annotations.meta\.helm\.sh/release-name} namespace={.metadata.annotations.meta\.helm\.sh/release-namespace}{"\n"}'
+done
+echo "crds.install=${CRDS_INSTALL}"
 
-- The output includes a `PASS` line or a `SKIP` line for each of the four CRDs.
-- The output contains no line starting with `FAIL`.
-- The commands exit with code 0.
-
-If `oc apply` or `kubectl apply` changed the CRDs, Helm 4 stops with `conflict with "kubectl-client-side-apply"`.
-The `--force-conflicts` option makes Helm take the ownership of the CRD fields. Helm 3 does not have this option.
-
-```bash run
 HELM_FORCE_CONFLICTS=""
 if helm version --short | grep -q '^v4'; then
   HELM_FORCE_CONFLICTS=true
@@ -128,7 +127,11 @@ helm install wanaku-operator \
   ${HELM_FORCE_CONFLICTS:+--force-conflicts}
 ```
 
-**Expected output:** Helm prints a success message containing `STATUS: deployed`.
+**Expected result:**
+
+- The output includes a `PASS` line or a `SKIP` line for each of the four CRDs.
+- The output contains no line starting with `FAIL`.
+- Helm prints a success message containing `STATUS: deployed`.
 
 Verify the release status:
 
