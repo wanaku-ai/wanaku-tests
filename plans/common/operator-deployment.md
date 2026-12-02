@@ -127,12 +127,6 @@ helm install wanaku-operator \
   ${HELM_FORCE_CONFLICTS:+--force-conflicts}
 ```
 
-**Expected result:**
-
-- The output includes a `PASS` line or a `SKIP` line for each of the four CRDs.
-- The output contains no line starting with `FAIL`.
-- Helm prints a success message containing `STATUS: deployed`.
-
 Verify the release status:
 
 ```bash run
@@ -143,8 +137,10 @@ echo "helm-status=$?"
 
 **Expected result:**
 
-- The output includes `helm-status=0`.
+- The output includes a `PASS` line or a `SKIP` line for each of the four CRDs.
+- The output contains no line starting with `FAIL`.
 - Helm prints a success message containing `STATUS: deployed`.
+- The output includes `helm-status=0`.
 
 ### Step 4: Wait for the operator deployment to become available
 
