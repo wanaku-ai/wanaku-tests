@@ -47,6 +47,13 @@ environments:
     parameters:
       OPENSHIFT_SA_TOKEN: env:OPENSHIFT_SA_TOKEN
       OPENSHIFT_API_URL: env:OPENSHIFT_API_URL
+  openshift-local:
+    description: Tests Wanaku on OpenShift Local (CRC) on this host
+    parameters:
+      # See docs/test-plans/openshift-local.md
+      OPENSHIFT_SA_TOKEN: env:OPENSHIFT_LOCAL_SA_TOKEN
+      OPENSHIFT_API_URL: https://api.crc.testing:6443
+      OPENSHIFT_APPS_DOMAIN: apps-crc.testing
   investigator:
     secrets:
       GH_TOKEN:
