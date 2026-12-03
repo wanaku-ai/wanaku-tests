@@ -175,6 +175,31 @@ jobs:
             mvn -B -DskipTests package -f source/wanaku-semantic-router/pom.xml
           fi
 
+      - name: Prefetch Yarn Classic for Wanaku Barn
+        shell: bash
+        run: |
+          barn_parent=source/wanaku-barn/parent/pom.xml
+          [[ -f "$barn_parent" ]] || exit 0
+
+          yarn_version=$(sed -nE 's|.*<yarn\.version>([^<]+)</yarn\.version>.*|\1|p' "$barn_parent")
+          [[ "$yarn_version" =~ ^v1\.[0-9]+\.[0-9]+$ ]] || exit 0
+
+          # The frontend Maven plugin installs Yarn from this archive if it is already cached.
+          version=${yarn_version#v}
+          yarn_cache="$HOME/.m2/repository/com/github/eirslett/yarn/$version"
+          yarn_archive="$yarn_cache/yarn-$version.tar.gz"
+          [[ -s "$yarn_archive" ]] && exit 0
+
+          # A cached, expired GitHub release redirect can return HTTP 618.
+          # Use the run and attempt to request a fresh redirect for the same release.
+          releases=https://github.com/yarnpkg/yarn/releases/download
+          release_url="$releases/$yarn_version/yarn-$yarn_version.tar.gz"
+          mkdir -p "$yarn_cache"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            "$release_url?wanaku-ci=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --output "$yarn_archive.tmp"
+          mv "$yarn_archive.tmp" "$yarn_archive"
+
       - name: Build Wanaku Barn
         run: |
           if [ -x source/wanaku-barn/mvnw ]; then
