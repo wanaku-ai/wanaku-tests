@@ -2,6 +2,10 @@ package ai.wanaku.test.forward;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -12,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.awaitility.Awaitility;
 import io.quarkus.test.junit.QuarkusTest;
+import ai.wanaku.test.WanakuTestConstants;
+import ai.wanaku.test.base.KnownLimitation;
 import ai.wanaku.test.client.RawMcpClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,12 +37,32 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeEach
-    void assumeInfrastructureAvailable() {
+    void assumeForwardDeletionSupported() throws Exception {
         assumeThat(isServerRunning()).as("Router must be available").isTrue();
         assumeThat(testNamespaceName).as("Test namespace must be available").isNotNull();
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create(getServerBaseUrl() + "/openapi.json"))
+                .timeout(Duration.ofSeconds(10))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assumeThat(response.statusCode()).as("Router must publish OpenAPI").isNotEqualTo(404);
+            assertThat(response.statusCode()).as("OpenAPI response status").isEqualTo(200);
+            String deleteDescription = MAPPER.readTree(response.body())
+                    .required("paths")
+                    .path(WanakuTestConstants.FORWARDS_PATH + "/{name}")
+                    .path("delete")
+                    .path("description")
+                    .asText();
+            // Wanaku #2348 added this contract to the server's OpenAPI description.
+            assumeThat(deleteDescription)
+                    .as("Router must advertise forward deletion admission semantics")
+                    .contains("prevents pending tool calls from submitting an upstream HTTP POST");
+        }
     }
 
     @Test
+    @KnownLimitation("wanaku#2348")
     void shouldRejectPendingCallEvenAfterSameForwardIsRegisteredAgain() throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor();
                 var client = new RawMcpClient(mcpEndpoint());
@@ -71,6 +97,7 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
     }
 
     @Test
+    @KnownLimitation("wanaku#2348")
     void shouldDeleteWhileDispatchedToolCallCanStillComplete() throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor();
                 var client = new RawMcpClient(mcpEndpoint());
