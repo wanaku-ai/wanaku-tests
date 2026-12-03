@@ -61,6 +61,7 @@ Phase 1 sets these variables:
 | `WANAKU_CLIENT_SECRET` | Secret of the confidential `wanaku-mcp-router` client. `wanaku auth login` reads it from the environment. |
 | `WANAKU_SERVER_URL` | Management API **behind the management proxy**. Use it as `--host`. |
 | `WANAKU_MCP_BASE_URL` | MCP listener **behind the MCP proxy**. The MCP endpoint is `${WANAKU_MCP_BASE_URL}/<namespace>/mcp`. |
+| `WANAKU_SERVER_IMAGE` | Wanaku Server image of the `WanakuRouter` (option B). The default is `quay.io/wanaku/wanaku-server:latest`, the build of `main`. |
 | `EXPECT_PUBLIC_CLIENT_LOGIN` | `pass` when the realm enables direct access grants for the public `mcp-client` client, `fail` when it does not |
 
 ### CLI invocation
@@ -312,6 +313,8 @@ are available to the later tests.
 
 ```bash run
 export WANAKU_ROUTER_NAME="${WANAKU_ROUTER_NAME:-wanaku-auth}"
+# Test the latest Wanaku Server, not the release image that the operator deploys by default
+export WANAKU_SERVER_IMAGE="${WANAKU_SERVER_IMAGE:-quay.io/wanaku/wanaku-server:latest}"
 
 cat <<EOF | oc apply -n "${WANAKU_NAMESPACE}" -f -
 apiVersion: wanaku.ai/v1alpha1
@@ -330,6 +333,9 @@ spec:
     issuerUrl: "${WANAKU_AUTH_ISSUER_URL}"
     internalIssuerUrl: "${WANAKU_AUTH_INTERNAL_ISSUER_URL}"
     secretName: "${WANAKU_AUTH_SECRET_NAME}"
+  imagePullPolicy: Always
+  server:
+    image: ${WANAKU_SERVER_IMAGE}
 EOF
 
 oc wait "wanakurouter/${WANAKU_ROUTER_NAME}" --for=condition=Ready --timeout=100s -n "${WANAKU_NAMESPACE}" \
