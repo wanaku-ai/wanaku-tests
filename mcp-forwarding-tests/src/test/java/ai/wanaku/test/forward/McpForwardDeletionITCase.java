@@ -1,19 +1,12 @@
 package ai.wanaku.test.forward;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.awaitility.Awaitility;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.WanakuTestConstants;
@@ -21,8 +14,6 @@ import ai.wanaku.test.base.KnownLimitation;
 import ai.wanaku.test.client.RawMcpClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,13 +24,17 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 class McpForwardDeletionITCase extends McpForwardingTestBase {
 
     private static final String FORWARD = "deletion-boundary-forward";
-    private static final String TOOL = "deletion_boundary_tool";
+    private static final String TOOL = ForwardDeletionUpstreamMain.TOOL;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @BeforeEach
     void assumeForwardDeletionSupported() throws Exception {
         assumeThat(isServerRunning()).as("Router must be available").isTrue();
         assumeThat(testNamespaceName).as("Test namespace must be available").isNotNull();
+        assumeThat(System.getProperty("wanaku.test.external.mgmt.port") == null
+                        || System.getProperty("wanaku.test.external.mcp.port") == null)
+                .as("Loopback upstream fixture requires a locally managed Wanaku server")
+                .isTrue();
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(getServerBaseUrl() + "/openapi.json"))
                 .timeout(Duration.ofSeconds(10))
@@ -66,13 +61,15 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
     void shouldRejectPendingCallEvenAfterSameForwardIsRegisteredAgain() throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor();
                 var client = new RawMcpClient(mcpEndpoint());
-                var upstream = new Upstream()) {
+                var upstream = new ForwardDeletionUpstream()) {
+            upstream.start("pending-forward-deletion");
             client.initialize();
             registerAndDiscover(upstream);
-            upstream.pauseOn.set("initialize");
+            // Discovery is stateless, and Wanaku creates a separate upstream client for invocation.
+            upstream.pauseOn("initialize");
             var pendingCall = executor.submit(() -> call(client, "pending"));
 
-            assertThat(upstream.requestPaused.await(10, TimeUnit.SECONDS))
+            assertThat(upstream.awaitPaused())
                     .as("The pending call reached upstream session initialization")
                     .isTrue();
             assertThat(forwardsClient.remove(FORWARD)).isTrue();
@@ -81,18 +78,18 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
                             .path("message")
                             .asText())
                     .contains("tool not found", TOOL);
-            assertThat(upstream.toolCalls.get()).isZero();
+            assertThat(upstream.toolCalls()).isZero();
 
             registerAndDiscover(upstream);
-            upstream.releaseResponse.countDown();
+            upstream.releaseResponse();
 
             JsonNode response = pendingCall.get(10, TimeUnit.SECONDS);
             assertThat(response.path("error").path("message").asText())
                     .contains("forward was deleted before tool dispatch");
-            assertThat(upstream.toolCalls.get()).isZero();
+            assertThat(upstream.toolCalls()).isZero();
 
             assertSuccessfulCall(call(client, "new-registration"));
-            assertThat(upstream.toolCalls.get()).isEqualTo(1);
+            assertThat(upstream.toolCalls()).isEqualTo(1);
         }
     }
 
@@ -101,19 +98,20 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
     void shouldDeleteWhileDispatchedToolCallCanStillComplete() throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor();
                 var client = new RawMcpClient(mcpEndpoint());
-                var upstream = new Upstream()) {
+                var upstream = new ForwardDeletionUpstream()) {
+            upstream.start("admitted-forward-deletion");
             client.initialize();
             registerAndDiscover(upstream);
-            upstream.pauseOn.set("tools/call");
+            upstream.pauseOn("tools/call");
             var admittedCall = executor.submit(() -> call(client, "admitted"));
 
-            assertThat(upstream.requestPaused.await(10, TimeUnit.SECONDS))
+            assertThat(upstream.awaitPaused())
                     .as("The upstream received the tool POST")
                     .isTrue();
             var deletion = executor.submit(() -> forwardsClient.remove(FORWARD));
             assertThat(deletion.get(10, TimeUnit.SECONDS)).isTrue();
             assertThat(admittedCall.isDone()).isFalse();
-            upstream.releaseResponse.countDown();
+            upstream.releaseResponse();
 
             assertSuccessfulCall(admittedCall.get(10, TimeUnit.SECONDS));
             assertThat(call(client, "after-delete")
@@ -121,7 +119,7 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
                             .path("message")
                             .asText())
                     .contains("tool not found", TOOL);
-            assertThat(upstream.toolCalls.get()).isEqualTo(1);
+            assertThat(upstream.toolCalls()).isEqualTo(1);
         }
     }
 
@@ -129,7 +127,7 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
         return getServerMcpBaseUrl() + "/" + testNamespaceName + "/mcp";
     }
 
-    private void registerAndDiscover(Upstream upstream) throws Exception {
+    private void registerAndDiscover(ForwardDeletionUpstream upstream) throws Exception {
         forwardsClient.add(FORWARD, upstream.endpoint(), testNamespaceName);
         try (var discoveryClient = new RawMcpClient(mcpEndpoint())) {
             discoveryClient.initialize();
@@ -161,89 +159,5 @@ class McpForwardDeletionITCase extends McpForwardingTestBase {
         JsonNode result = envelope.required("result");
         assertThat(result.required("isError").booleanValue()).isFalse();
         assertThat(result.at("/content/0/text").asText()).isEqualTo("upstream completed");
-    }
-
-    private static final class Upstream implements AutoCloseable {
-        private final HttpServer server;
-        private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-        private final AtomicReference<String> pauseOn = new AtomicReference<>();
-        private final CountDownLatch requestPaused = new CountDownLatch(1);
-        private final CountDownLatch releaseResponse = new CountDownLatch(1);
-        private final AtomicInteger toolCalls = new AtomicInteger();
-
-        private Upstream() throws IOException {
-            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.setExecutor(executor);
-            server.createContext("/mcp", this::handle);
-            server.start();
-        }
-
-        private String endpoint() {
-            return "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp";
-        }
-
-        private void handle(HttpExchange exchange) throws IOException {
-            try (exchange) {
-                if (!"POST".equals(exchange.getRequestMethod())) {
-                    exchange.sendResponseHeaders(405, -1);
-                    return;
-                }
-                JsonNode request = MAPPER.readTree(exchange.getRequestBody());
-                String method = request.path("method").asText();
-                if ("tools/call".equals(method)) {
-                    toolCalls.incrementAndGet();
-                }
-                String pausedMethod = pauseOn.get();
-                if (method.equals(pausedMethod) && pauseOn.compareAndSet(pausedMethod, null)) {
-                    requestPaused.countDown();
-                    try {
-                        if (!releaseResponse.await(25, TimeUnit.SECONDS)) {
-                            exchange.sendResponseHeaders(504, -1);
-                            return;
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new IOException("Interrupted while holding the MCP response", e);
-                    }
-                }
-                String result =
-                        switch (method) {
-                            case "initialize" ->
-                                """
-                            {"protocolVersion":"2025-03-26","capabilities":{"tools":{}},
-                             "serverInfo":{"name":"deletion-boundary-fixture","version":"1"}}
-                            """;
-                            case "tools/list" ->
-                                """
-                            {"tools":[{"name":"%s","inputSchema":{"type":"object"}}]}
-                            """
-                                        .formatted(TOOL);
-                            case "resources/list" -> "{\"resources\":[]}";
-                            case "resources/templates/list" -> "{\"resourceTemplates\":[]}";
-                            case "prompts/list" -> "{\"prompts\":[]}";
-                            case "tools/call" ->
-                                """
-                            {"content":[{"type":"text","text":"upstream completed"}],"isError":false}
-                            """;
-                            default -> null;
-                        };
-                if (result == null) {
-                    exchange.sendResponseHeaders(202, -1);
-                    return;
-                }
-                byte[] body = ("{\"jsonrpc\":\"2.0\",\"id\":" + request.get("id") + ",\"result\":" + result + "}")
-                        .getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                exchange.getResponseBody().write(body);
-            }
-        }
-
-        @Override
-        public void close() {
-            releaseResponse.countDown();
-            server.stop(0);
-            executor.close();
-        }
     }
 }
