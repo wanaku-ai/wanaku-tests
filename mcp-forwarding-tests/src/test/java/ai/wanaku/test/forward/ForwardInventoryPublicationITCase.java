@@ -21,8 +21,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
@@ -35,107 +36,123 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
     private static final String PROBE_TOOL = "inventory-probe";
     private static final List<String> CAPABILITY_KINDS = List.of("tools", "resources", "prompts");
 
-    enum ReplacementOutcome {
-        PUBLISHED,
-        DISCOVERY_FAILED,
-        DELETED_DURING_DISCOVERY
-    }
+    private final CountDownLatch discoveryStarted = new CountDownLatch(1);
+    private final CountDownLatch finishDiscovery = new CountDownLatch(1);
+    private ExecutorService executor;
+    private HttpServer previous;
+    private HttpServer replacement;
+    private RawMcpClient reader;
 
-    @ParameterizedTest(name = "Concurrent readers during forward replacement: {0}")
-    @EnumSource(ReplacementOutcome.class)
-    void shouldPublishOnlyCompleteForwardInventories(ReplacementOutcome outcome) throws Exception {
+    @BeforeEach
+    void publishInitialInventory() throws Exception {
         assumeThat(isServerRunning()).as("Router must be available").isTrue();
         assumeThat(testNamespaceName).as("Test namespace must be available").isNotNull();
 
-        CountDownLatch discoveryStarted = new CountDownLatch(1);
-        CountDownLatch finishDiscovery = new CountDownLatch(1);
-        HttpServer previous = startUpstream("previous", null, null, false);
+        executor = Executors.newVirtualThreadPerTaskExecutor();
+        previous = startUpstream("previous", null, null, false);
+        forwardsClient.add(FORWARD, address(previous), testNamespaceName);
+        reader = new RawMcpClient(mcpEndpoint());
+        reader.initialize();
+        assertPublishedInventory("previous", previous);
+    }
+
+    @AfterEach
+    void stopUpstreamsAndReaders() {
+        finishDiscovery.countDown();
         try {
-            HttpServer replacement = startUpstream(
-                    "replacement", discoveryStarted, finishDiscovery, outcome == ReplacementOutcome.DISCOVERY_FAILED);
-            try (var executor = Executors.newVirtualThreadPerTaskExecutor();
-                    var reader = new RawMcpClient(getServerMcpBaseUrl() + "/" + testNamespaceName + "/mcp")) {
-                forwardsClient.add(FORWARD, address(previous), testNamespaceName);
-                reader.initialize();
-                assertForward(address(previous));
-                assertInventory(reader, "previous");
-
-                var publication = executor.submit(
-                        () -> forwardsClient.add(FORWARD, address(replacement), testNamespaceName, true));
-                try {
-                    assertThat(discoveryStarted.await(10, TimeUnit.SECONDS))
-                            .as("replacement reached prompt discovery")
-                            .isTrue();
-                    assertForward(address(previous));
-                    assertInventory(reader, "previous");
-                    assertThat(callProbe(reader)).isEqualTo("previous");
-
-                    if (outcome == ReplacementOutcome.DELETED_DURING_DISCOVERY) {
-                        assertThat(forwardsClient.remove(FORWARD)).isTrue();
-                        assertInventory(reader, "absent");
-                    }
-                    if (outcome == ReplacementOutcome.PUBLISHED) {
-                        observePublication(executor, publication, finishDiscovery);
-                    }
-                } finally {
-                    finishDiscovery.countDown();
-                }
-
-                switch (outcome) {
-                    case PUBLISHED -> {
-                        publication.get(30, TimeUnit.SECONDS);
-                        assertForward(address(replacement));
-                        assertInventory(reader, "replacement");
-                        assertThat(callProbe(reader)).isEqualTo("replacement");
-                    }
-                    case DISCOVERY_FAILED -> {
-                        assertDiscoveryFailed(publication);
-                        assertForward(address(previous));
-                        assertInventory(reader, "previous");
-                        assertThat(callProbe(reader)).isEqualTo("previous");
-                    }
-                    case DELETED_DURING_DISCOVERY -> {
-                        assertThatThrownBy(() -> publication.get(30, TimeUnit.SECONDS))
-                                .isInstanceOf(ExecutionException.class)
-                                .hasCauseInstanceOf(ForwardExistsException.class);
-                        assertThat(forwardsClient.exists(FORWARD)).isFalse();
-                        assertInventory(reader, "absent");
-                    }
-                }
-            } finally {
-                replacement.stop(0);
+            if (executor != null) {
+                executor.close();
+            }
+            if (reader != null) {
+                reader.close();
             }
         } finally {
-            previous.stop(0);
+            if (replacement != null) {
+                replacement.stop(0);
+            }
+            if (previous != null) {
+                previous.stop(0);
+            }
         }
     }
 
-    private void assertForward(String expectedAddress) {
-        assertThat(forwardsClient.list().stream()
-                        .filter(forward -> FORWARD.equals(forward.path("name").asText())))
-                .singleElement()
-                .satisfies(forward -> {
-                    assertThat(forward.path("address").asText()).isEqualTo(expectedAddress);
-                    assertThat(forward.path("available").asBoolean()).isTrue();
-                });
+    @Test
+    void shouldPublishOnlyCompleteForwardInventories() throws Exception {
+        // Pause discovery so readers can verify the old inventory. Then release it while they list
+        // all three capability kinds and invoke a shared tool. Once a reader sees the replacement,
+        // its later requests must all see that generation.
+        Future<?> publication = pauseReplacement(false);
+        assertPublishedInventory("previous", previous);
+
+        observePublication(publication);
+
+        publication.get(30, TimeUnit.SECONDS);
+        assertPublishedInventory("replacement", replacement);
     }
 
-    private static void assertDiscoveryFailed(Future<?> publication) {
+    @Test
+    void shouldKeepPreviousInventoryWhenReplacementDiscoveryFails() throws Exception {
+        Future<?> publication = pauseReplacement(true);
+        assertPublishedInventory("previous", previous);
+        finishDiscovery.countDown();
+
         assertThatThrownBy(() -> publication.get(30, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(ForwardsClientException.class)
                 .hasMessageContaining("Failed to add forward: 502");
+        assertPublishedInventory("previous", previous);
     }
 
-    private void observePublication(ExecutorService executor, Future<?> publication, CountDownLatch finishDiscovery)
-            throws Exception {
+    @Test
+    void shouldDiscardReplacementWhenForwardIsDeletedDuringDiscovery() throws Exception {
+        Future<?> publication = pauseReplacement(false);
+        assertPublishedInventory("previous", previous);
+        assertThat(forwardsClient.remove(FORWARD)).isTrue();
+        assertInventory(reader, "absent");
+        finishDiscovery.countDown();
+
+        assertThatThrownBy(() -> publication.get(30, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(ForwardExistsException.class);
+        assertThat(forwardsClient.exists(FORWARD)).isFalse();
+        assertInventory(reader, "absent");
+    }
+
+    private Future<?> pauseReplacement(boolean failDiscovery) throws Exception {
+        replacement = startUpstream("replacement", discoveryStarted, finishDiscovery, failDiscovery);
+        String replacementAddress = address(replacement);
+        Future<?> publication =
+                executor.submit(() -> forwardsClient.add(FORWARD, replacementAddress, testNamespaceName, true));
+        assertThat(discoveryStarted.await(10, TimeUnit.SECONDS))
+                .as("replacement reached prompt discovery")
+                .isTrue();
+        return publication;
+    }
+
+    private String mcpEndpoint() {
+        return getServerMcpBaseUrl() + "/" + testNamespaceName + "/mcp";
+    }
+
+    private void assertPublishedInventory(String generation, HttpServer upstream) throws Exception {
+        assertThat(forwardsClient.list().stream()
+                        .filter(forward -> FORWARD.equals(forward.path("name").asText())))
+                .singleElement()
+                .satisfies(forward -> {
+                    assertThat(forward.path("address").asText()).isEqualTo(address(upstream));
+                    assertThat(forward.path("available").asBoolean()).isTrue();
+                });
+        assertInventory(reader, generation);
+        assertThat(callProbe(reader)).isEqualTo(generation);
+    }
+
+    private void observePublication(Future<?> publication) throws Exception {
         CountDownLatch readersReady = new CountDownLatch(CAPABILITY_KINDS.size());
         List<Future<Void>> observations = new ArrayList<>();
         for (int index = 0; index < CAPABILITY_KINDS.size(); index++) {
             int firstKind = index;
             observations.add(executor.submit(() -> {
-                try (var reader = new RawMcpClient(getServerMcpBaseUrl() + "/" + testNamespaceName + "/mcp")) {
+                try (var reader = new RawMcpClient(mcpEndpoint())) {
                     reader.initialize();
                     assertThat(callProbe(reader)).isEqualTo("previous");
                     readersReady.countDown();
