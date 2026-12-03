@@ -8,6 +8,7 @@ example OpenShift. They complement the integration tests, which test single feat
 
 - [About the test plans](about-test-plans.md): how the plans complement the integration tests, and how Saci runs them.
 - [Run a test plan](run-a-test-plan.md): configure Saci, choose an environment, and read the result.
+- [Run the plans on OpenShift Local](openshift-local.md): run the OpenShift plans on a CRC cluster on your host.
 - [Test plan catalog](catalog.md): the plans and the environment that each one needs.
 - [Credentials](credentials.md): how the plans get passwords, tokens and secrets.
 - [Write a test plan](write-a-test-plan.md): the structure and the rules for a new plan.

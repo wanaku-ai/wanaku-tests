@@ -20,6 +20,9 @@ deployment. Saci does not run that option.
 The plans that create OpenShift resources use a new namespace for each run, so several plans can run on the same
 cluster.
 
+The plans that use the `openshift` environment can also use the `openshift-local` environment. That environment uses
+an OpenShift Local (CRC) cluster on the host. See [Run the plans on OpenShift Local](openshift-local.md).
+
 ## Next steps
 
 - [Run a test plan](run-a-test-plan.md)

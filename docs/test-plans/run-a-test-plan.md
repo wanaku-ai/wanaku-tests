@@ -25,6 +25,7 @@ Start from [`plans/saci.example.yaml`](../../plans/saci.example.yaml). It define
   | `builtin` | The plan starts its own Wanaku Server in the worker (`WANAKU_SERVER_MODE=builtin`). |
   | `wanaku-local-existing` | The plan uses a Wanaku Server and a test MCP server that run on the host, in containers. The file shows the `podman run` commands. |
   | `openshift` | The plan deploys to OpenShift with `OPENSHIFT_API_URL` and `OPENSHIFT_SA_TOKEN`. |
+  | `openshift-local` | The plan deploys to OpenShift Local (CRC) on the host, with `OPENSHIFT_LOCAL_SA_TOKEN`. See [Run the plans on OpenShift Local](openshift-local.md). |
 
 - Optional outcome actions (`email-report`, `investigate`) and an `investigations` block. They need the Saci script
   runner MCP server. Remove the `actions` block if you do not have it.
@@ -45,6 +46,9 @@ as `env:` parameters of an environment. See [Credentials](credentials.md).
 The OpenShift plans use a dedicated service account, not your own credentials. Create it once as a cluster admin, and
 save its token in `OPENSHIFT_SA_TOKEN`. The steps are in
 [`plans/setup/service-account-setup.md`](../../plans/setup/service-account-setup.md).
+
+To run the OpenShift plans on a cluster that only you use, read
+[Run the plans on OpenShift Local](openshift-local.md).
 
 ## Run a plan
 
