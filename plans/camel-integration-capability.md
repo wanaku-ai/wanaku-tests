@@ -544,7 +544,8 @@ wait_cr_condition wanakuintegration cic-echo Registered True Registered \
 ### Test 4.4: Verify the runtime Deployment
 
 **Description:** The operator creates the `<name>-cic` Deployment. It passes the routes, the tags and the
-registration settings to the runtime as environment variables.
+registration settings to the runtime as environment variables. Since wanaku-ai/wanaku-barn#397, `MCP_ADDRESS` uses
+the pod IP (`$(POD_IP)`), not the Service address. During a rolling update, discovery reaches only the new pod.
 
 Run this block in the shared Bash session.
 
@@ -562,7 +563,7 @@ check "MCP_TAGS" "$(cic_env MCP_TAGS)" "wanaku"
 check "WANAKU_REGISTER" "$(cic_env WANAKU_REGISTER)" "true"
 check "WANAKU_URL" "$(cic_env WANAKU_URL)" "http://server-${WANAKU_ROUTER_NAME}:8080"
 check "WANAKU_NAMESPACE" "$(cic_env WANAKU_NAMESPACE)" "default"
-check "MCP_ADDRESS" "$(cic_env MCP_ADDRESS)" "http://cic-echo-cic.${WANAKU_NAMESPACE}.svc:9090/mcp"
+check "MCP_ADDRESS" "$(cic_env MCP_ADDRESS)" 'http://$(POD_IP):9090/mcp'
 check "readiness probe" "$(cic_jsonpath '{.spec.template.spec.containers[0].readinessProbe.httpGet.path}')" "/observe/health/ready"
 check "liveness probe" "$(cic_jsonpath '{.spec.template.spec.containers[0].livenessProbe.httpGet.path}')" "/observe/health/live"
 check "strategy" "$(cic_jsonpath '{.spec.strategy.type}')" "RollingUpdate"
@@ -626,7 +627,8 @@ echo "status.wanakuEndpoint=$(int_jsonpath '{.status.wanakuEndpoint}')"
 ### Test 4.6: Verify the forward in Wanaku Server
 
 **Description:** The runtime registered the forward `cic-echo` in the namespace `default`, with the `cic.instance`,
-`cic.version` and `cic.routes-digest` labels. The CLI does not print forward labels, so `curl` reads
+`cic.version` and `cic.routes-digest` labels. The forward address is the pod IP. `status.mcpAddress` stays the
+Service address. The CLI does not print forward labels, so `curl` reads
 `GET /api/v1/forwards/{name}`.
 
 Run this block in the shared Bash session.
@@ -634,7 +636,7 @@ Run this block in the shared Bash session.
 ```bash run
 OUTPUT=$(${WANAKU_CLI} forwards list --host "${WANAKU_ROUTER_URL}" ${WANAKU_CLI_TLS_OPTS} --no-auth --plain 2>&1)
 echo "${OUTPUT}"
-echo "${OUTPUT}" | grep -q "^cic-echo[[:space:]]*http://cic-echo-cic.${WANAKU_NAMESPACE}.svc:9090/mcp" \
+echo "${OUTPUT}" | grep -Eq "^cic-echo[[:space:]]+http://[0-9.]+:9090/mcp" \
   && echo "PASS: forward cic-echo is listed with the runtime address" \
   || { echo "FAIL: forward cic-echo not listed"; return 1; }
 
