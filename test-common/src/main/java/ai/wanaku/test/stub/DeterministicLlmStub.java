@@ -48,6 +48,7 @@ public final class DeterministicLlmStub {
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicInteger callCount = new AtomicInteger();
     private final AtomicReference<String> nextContent = new AtomicReference<>();
+    private volatile String lastPrompt;
     private volatile String denyMarker;
     private volatile RawResponse rawResponse;
 
@@ -106,6 +107,10 @@ public final class DeterministicLlmStub {
         this.denyMarker = denyMarker;
     }
 
+    public String getLastPrompt() {
+        return lastPrompt;
+    }
+
     /** Answers every chat completion with this HTTP status and no body; {@code 0} restores verdicts. */
     public void failWithStatus(int status) {
         respondWithStatus(status, "text/plain", "");
@@ -140,6 +145,7 @@ public final class DeterministicLlmStub {
             callCount.incrementAndGet();
 
             String userPrompt = extractUserPrompt(exchange);
+            lastPrompt = userPrompt;
             Thread.sleep(responseDelay.toMillis());
             RawResponse response = rawResponse;
             if (response != null) {
