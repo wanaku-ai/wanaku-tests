@@ -18,6 +18,9 @@ EXPECTED = {
     "replacementRemovalAndRestartPreserveLifecycle",
     "missingGrantDeniesDispatch",
     "executionLimitsFailWithoutPoisoningServer",
+    "guestTrapFailsWithoutPoisoningServer",
+    "concurrencyLimitRejectsOverloadInsteadOfWaiting",
+    "unavailableTargetForwardPreventsDispatch",
     "recursiveDispatchFailsPromptly",
 }
 
