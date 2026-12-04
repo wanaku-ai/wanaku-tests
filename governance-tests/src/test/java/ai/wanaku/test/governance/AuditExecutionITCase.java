@@ -1,10 +1,6 @@
 package ai.wanaku.test.governance;
 
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import ai.wanaku.test.client.ActionPolicyClient;
@@ -15,7 +11,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 @Timeout(120)
 class AuditExecutionITCase extends GovernanceTestBase {
@@ -30,7 +25,6 @@ class AuditExecutionITCase extends GovernanceTestBase {
         try (HttpClient http = HttpClient.newHttpClient();
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null);
                 ActionPolicyClient policies = new ActionPolicyClient(server.getBaseUrl())) {
-            assumeRoutingSupported(http);
             registerCaptureForward(NAMESPACE);
             connect(NAMESPACE);
             String forwardId = "capture-fwd-" + NAMESPACE;
@@ -140,7 +134,6 @@ class AuditExecutionITCase extends GovernanceTestBase {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         try (HttpClient http = HttpClient.newHttpClient();
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            assumeRoutingSupported(http);
             registerCaptureForward(NAMESPACE);
             connect(NAMESPACE);
             ObjectNode body = MAPPER.createObjectNode()
@@ -173,18 +166,6 @@ class AuditExecutionITCase extends GovernanceTestBase {
             assertThat(timeline.toString()).doesNotContain(PRIVATE_VALUE);
             assertThat(captureCounts().resourceReads()).isZero();
         }
-    }
-
-    private void assumeRoutingSupported(HttpClient http) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(server.getBaseUrl() + "/api/v1/audit/events?category=routing"))
-                .timeout(Duration.ofSeconds(10))
-                .build();
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        // Servers built before wanaku#2354 reject this category.
-        assumeThat(response.statusCode() == 400 && response.body().contains("invalid category: routing"))
-                .as("Server supports routing audit evidence")
-                .isFalse();
-        assertThat(response.statusCode()).isEqualTo(200);
     }
 
     private static void assertExecutionIdentity(JsonNode event, String executionId, String inboundId) {

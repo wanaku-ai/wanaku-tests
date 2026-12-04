@@ -223,12 +223,12 @@ class AuditStorageITCase extends GovernanceTestBase {
     }
 
     private void deny(String correlation, Map<String, Object> arguments, Map<String, String> headers) throws Exception {
-        Map<String, Object> correlated = new java.util.HashMap<>(arguments);
-        correlated.put("x-request-id", correlation);
-        connect(NAMESPACE, headers)
+        Map<String, String> requestHeaders = new java.util.HashMap<>(headers);
+        requestHeaders.put("x-request-id", correlation);
+        connect(NAMESPACE, requestHeaders)
                 .when()
                 .toolsCall(CAPTURE_TOOL)
-                .withArguments(correlated)
+                .withArguments(arguments)
                 .withErrorAssert(error -> assertThat(error.code()).isEqualTo(-32003))
                 .send()
                 .thenAssertResults();
