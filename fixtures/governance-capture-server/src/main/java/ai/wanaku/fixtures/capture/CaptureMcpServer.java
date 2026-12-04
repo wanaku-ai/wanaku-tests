@@ -2,6 +2,7 @@ package ai.wanaku.fixtures.capture;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import jakarta.enterprise.event.Observes;
 import java.util.List;
 import java.util.Map;
 
@@ -17,10 +18,12 @@ import io.quarkiverse.mcp.server.ResourceManager.ResourceInfo;
 import io.quarkiverse.mcp.server.Tool;
 import io.quarkiverse.mcp.server.ToolArg;
 import io.quarkiverse.mcp.server.ToolFilter;
+import io.quarkiverse.mcp.server.ToolManager;
 import io.quarkiverse.mcp.server.ToolManager.ToolInfo;
 import io.quarkiverse.mcp.server.ToolResponse;
 import io.quarkiverse.mcp.server.TextContent;
 import io.vertx.core.http.HttpServerRequest;
+import io.quarkus.runtime.StartupEvent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -48,8 +51,20 @@ public class CaptureMcpServer implements ToolFilter, ResourceFilter, PromptFilte
         return Boolean.getBoolean("capture.isolated-catalog");
     }
 
+    void registerDuplicateTool(@Observes StartupEvent event, ToolManager tools) {
+        if (Boolean.getBoolean("capture.scope-shared-tool")) {
+            tools.newTool("scope_shared_tool")
+                    .setDescription(isolatedCatalog() ? "Foreign namespace duplicate" : "Records owner scope")
+                    .setHandler(args -> ToolResponse.success("scope fixture"))
+                    .register();
+        }
+    }
+
     @Override
     public boolean test(ToolInfo tool, FilterContext context) {
+        if ("scope_shared_tool".equals(tool.name())) {
+            return true;
+        }
         return "capture_isolated_tool".equals(tool.name()) == isolatedCatalog();
     }
 
