@@ -131,7 +131,8 @@ class AuditEventsITCase extends GovernanceTestBase {
                     AuditRequests.tool("last", CAPTURE_TOOL, "last"),
                     "query-last");
             JsonNode last = AuditRequests.event(audit, "query-last", "wanaku_action_policy");
-            Map<String, String> unique = Map.of("correlation_id", "query-last");
+            Map<String, String> unique =
+                    Map.of("correlation_id", last.path("correlation_id").asText(), "category", "decision");
             for (Map.Entry<String, String> filter : Map.of(
                             "namespace",
                             NAMESPACE,
@@ -201,16 +202,17 @@ final class AuditRequests {
 
     static JsonNode send(HttpClient http, String baseUrl, String namespace, JsonNode body, String correlation)
             throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/" + namespace + "/mcp"))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + "/" + namespace + "/mcp"))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
-                .header("x-request-id", correlation)
                 .header("x-actor", "forged-actor")
                 .header("x-workload", "forged-workload")
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-                .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        if (correlation != null) {
+            request.header("x-request-id", correlation);
+        }
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode())
                 .as("MCP response: %s", response.body())
                 .isEqualTo(200);
@@ -229,11 +231,21 @@ final class AuditRequests {
 
     static JsonNode event(AuditClient audit, String correlation, String filter) {
         List<JsonNode> matching = new ArrayList<>();
-        audit.listEvents(Map.of("correlation_id", correlation)).path("events").forEach(event -> {
+        eventsForRequest(audit, correlation).forEach(event -> {
             if (filter.equals(event.path("filter").asText())) matching.add(event);
         });
         assertThat(matching).as("Audit event for %s at %s", correlation, filter).hasSize(1);
         return matching.getFirst();
+    }
+
+    static List<JsonNode> eventsForRequest(AuditClient audit, String requestId) {
+        List<JsonNode> matching = new ArrayList<>();
+        audit.listEvents(Map.of("limit", "1000")).path("events").forEach(event -> {
+            if (requestId.equals(event.path("request_id").asText())) {
+                matching.add(event);
+            }
+        });
+        return matching;
     }
 
     static void assertMetadata(JsonNode event, String correlation, String category, String operation) {
@@ -244,9 +256,10 @@ final class AuditRequests {
         assertThat(Instant.parse(event.path("timestamp").asText())).isBeforeOrEqualTo(Instant.now());
         assertThat(event.path("category").asText()).isEqualTo(category);
         assertThat(event.path("operation").asText()).isEqualTo(operation);
-        for (String field : List.of("correlation_id", "request_id", "stream_id")) {
-            assertThat(event.path(field).asText()).isEqualTo(correlation);
-        }
+        assertThat(event.path("request_id").asText()).isEqualTo(correlation);
+        String executionId = event.path("correlation_id").asText();
+        assertThat(executionId).isNotEmpty();
+        assertThat(event.path("stream_id").asText()).isEqualTo(executionId);
     }
 
     static List<String> textValues(JsonNode array) {
