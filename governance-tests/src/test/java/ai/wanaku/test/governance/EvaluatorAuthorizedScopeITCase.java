@@ -38,6 +38,13 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
     private static final String OTHER_TEXT = "other peer conversation marker";
     private static final String ANONYMOUS_TEXT = "anonymous conversation marker";
     private static final String FOREIGN_TOOL = "capture_isolated_tool";
+    private static final List<String> OWNER_TOOLS = List.of(
+            CAPTURE_TOOL,
+            "capture_typed_tool",
+            "capture_structured_tool",
+            "capture_error_tool",
+            "capture_star*tool",
+            "capture_question?tool");
     private static final char[] STORE_PASSWORD = "fixture".toCharArray();
 
     @TempDir
@@ -72,22 +79,22 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
             capture(anonymous, ANONYMOUS_TEXT);
 
             String secureMcp = "https://localhost:" + secureMcpPort;
-            assertList(owner, secureMcp, OWNER, CAPTURE_TOOL);
+            assertList(owner, secureMcp, OWNER, OWNER_TOOLS);
             assertThat(llmStub.getLastPrompt())
                     .contains("- " + CAPTURE_TOOL + ":", OWNER_TEXT)
                     .doesNotContain(FOREIGN_TOOL, OTHER_TEXT, ANONYMOUS_TEXT);
 
-            assertList(other, secureMcp, OWNER, CAPTURE_TOOL);
+            assertList(other, secureMcp, OWNER, OWNER_TOOLS);
             assertThat(llmStub.getLastPrompt())
                     .contains("- " + CAPTURE_TOOL + ":", OTHER_TEXT)
                     .doesNotContain(FOREIGN_TOOL, OWNER_TEXT, ANONYMOUS_TEXT);
 
-            assertList(owner, secureMcp, OTHER, FOREIGN_TOOL);
+            assertList(owner, secureMcp, OTHER, List.of(FOREIGN_TOOL));
             assertThat(llmStub.getLastPrompt())
                     .contains("- " + FOREIGN_TOOL + ":")
                     .doesNotContain(CAPTURE_TOOL, "## Conversation Context", OWNER_TEXT, OTHER_TEXT, ANONYMOUS_TEXT);
 
-            assertList(owner, "https://localhost:" + mcpWithoutGrantsPort, OWNER, CAPTURE_TOOL);
+            assertList(owner, "https://localhost:" + mcpWithoutGrantsPort, OWNER, OWNER_TOOLS);
             assertThat(llmStub.getLastPrompt())
                     .doesNotContain(
                             "## Available Tools", "## Conversation Context", OWNER_TEXT, OTHER_TEXT, ANONYMOUS_TEXT);
@@ -212,12 +219,13 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
         return AuditRequests.send(http, baseUrl, namespace, body, CONVERSATION);
     }
 
-    private void assertList(HttpClient http, String baseUrl, String namespace, String tool) throws Exception {
+    private void assertList(HttpClient http, String baseUrl, String namespace, List<String> expectedTools)
+            throws Exception {
         int calls = llmStub.getCallCount();
         JsonNode response = list(http, baseUrl, namespace);
         assertThat(response.path("result").path("tools").findValuesAsText("name"))
                 .as("Tool discovery response: %s", response)
-                .containsExactly(tool);
+                .containsExactlyInAnyOrderElementsOf(expectedTools);
         assertThat(llmStub.getCallCount()).isEqualTo(calls + 1);
     }
 
