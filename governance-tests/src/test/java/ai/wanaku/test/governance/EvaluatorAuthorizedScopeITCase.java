@@ -140,13 +140,15 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
                                 OWNER,
                                 OWNER,
                                 URI.create(llmStub.getConnectionUrl()).getAuthority());
-        Files.writeString(
-                pipeline,
-                original.replace("listeners:\n", "listeners:\n" + listeners)
-                        .replace("filter_chains:\n", "filter_chains:\n" + chains)
-                        .replace(
-                                "  skip_pipeline_validation: true",
-                                "  skip_pipeline_validation: true\n  allow_private_endpoints: true\n  allow_private_upstreams: true"));
+        String configured = original.replace("listeners:\n", "listeners:\n" + listeners)
+                .replace("filter_chains:\n", "filter_chains:\n" + chains);
+        // The A2A harness already enables loopback upstreams in the generated pipeline.
+        if (!server.getConfig().isA2aEnabled()) {
+            configured = configured.replace(
+                    "  skip_pipeline_validation: true",
+                    "  skip_pipeline_validation: true\n  allow_private_endpoints: true\n  allow_private_upstreams: true");
+        }
+        Files.writeString(pipeline, configured);
     }
 
     private String listener(String name, int port, String chain) {
