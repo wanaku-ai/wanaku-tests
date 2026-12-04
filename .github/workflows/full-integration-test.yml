@@ -336,6 +336,10 @@ jobs:
               source/wanaku/server/src/default.yaml 2>/dev/null; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.a2a-enabled=true"
           fi
+          # Namespace authorization is opt-in and is absent from the server's default pipeline.
+          if [ -f source/wanaku/filters/src/namespace_authorization.rs ]; then
+            EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.namespace-authorization-filter=true"
+          fi
           if [ -n "$CLI_PATH" ]; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.cli.path=$CLI_PATH"
           fi

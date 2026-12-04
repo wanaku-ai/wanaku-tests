@@ -217,6 +217,11 @@ public class WanakuServerManager extends ProcessManager {
         return wanakuConfigFile;
     }
 
+    /** Generated pipeline configuration, available after prepare and before start. */
+    public Path getPipelineConfigFile() {
+        return pipelineConfigFile;
+    }
+
     private Path generatePipelineConfig() throws IOException {
         List<String> lines = new ArrayList<>(List.of(
                 "listeners:",
