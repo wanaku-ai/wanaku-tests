@@ -144,13 +144,15 @@ class AuditStorageITCase extends GovernanceTestBase {
     void doesNotRetainInMemoryEventsAfterRestart() throws Exception {
         startAuditServer("{}", false, "storage-deny");
         deny("memory-request", Map.of("payload", "memory"));
+        String executionId;
         try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            decision(audit, "memory-request");
+            executionId =
+                    decision(audit, "memory-request").path("correlation_id").asText();
         }
         server.stopPreservingState();
         server.start(getClass().getSimpleName());
         try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            assertThat(audit.listEvents(Map.of("correlation_id", "memory-request"))
+            assertThat(audit.listEvents(Map.of("correlation_id", executionId))
                             .path("total")
                             .asInt())
                     .isZero();
@@ -221,27 +223,19 @@ class AuditStorageITCase extends GovernanceTestBase {
     }
 
     private void deny(String correlation, Map<String, Object> arguments, Map<String, String> headers) throws Exception {
-        Map<String, Object> correlated = new java.util.HashMap<>(arguments);
-        correlated.put("x-request-id", correlation);
-        connect(NAMESPACE, headers)
+        Map<String, String> requestHeaders = new java.util.HashMap<>(headers);
+        requestHeaders.put("x-request-id", correlation);
+        connect(NAMESPACE, requestHeaders)
                 .when()
                 .toolsCall(CAPTURE_TOOL)
-                .withArguments(correlated)
+                .withArguments(arguments)
                 .withErrorAssert(error -> assertThat(error.code()).isEqualTo(-32003))
                 .send()
                 .thenAssertResults();
     }
 
     private JsonNode decision(AuditClient audit, String correlation) {
-        JsonNode events = audit.listEvents(Map.of("correlation_id", correlation, "operation", "tools/call"))
-                .path("events");
-        assertThat(events.size()).isPositive();
-        for (JsonNode event : events) {
-            if ("wanaku_action_policy".equals(event.path("filter").asText())) {
-                return event;
-            }
-        }
-        throw new AssertionError("Missing action-policy audit decision for " + correlation + ": " + events);
+        return AuditRequests.event(audit, correlation, "wanaku_action_policy");
     }
 
     private void awaitPersistedEvent(String eventId) {

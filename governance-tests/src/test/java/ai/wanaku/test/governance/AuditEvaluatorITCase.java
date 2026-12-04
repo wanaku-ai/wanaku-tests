@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 class AuditEvaluatorITCase extends GovernanceTestBase {
     private static final String NAMESPACE = "audit-evaluator";
     private static final String EVALUATOR = "audit-safety-review";
+    private static final String RESPONSE_MARKER = "audit-integrity-marker";
+    private static final String RESPONSE_RULE = "redact-capture-marker";
     private static final String DENY_MARKER = "audit-please-block";
 
     @Override
@@ -31,6 +33,17 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
         assumeThat(config.getEvaluatorWasmPath() != null && Files.exists(config.getEvaluatorWasmPath()))
                 .as("A compiled safety-review WASM is required (set -D%s)", WanakuTestConstants.PROP_EVALUATOR_WASM)
                 .isTrue();
+    }
+
+    @Override
+    protected void configureGovernedServer(TestConfiguration.Builder builder) {
+        var rules = MAPPER.createArrayNode();
+        var rule = rules.addObject()
+                .put("id", RESPONSE_RULE)
+                .put("kind", "tool_result")
+                .put("action", "redact");
+        rule.putObject("check").put("type", "secret_pattern").put("pattern", RESPONSE_MARKER);
+        builder.mcpIntegrityRulesJson(rules.toString());
     }
 
     @Test
@@ -46,14 +59,25 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
             assertThat(firstRevision).isNotEmpty();
             assertAdministrative(audit, "eval-update-225", "evaluator.update", "/api/v1/evaluators");
 
+            llmStub.respondOnceWithContent("{}");
             JsonNode passed = AuditRequests.send(
                     http,
                     server.getMcpBaseUrl(),
                     NAMESPACE,
-                    AuditRequests.tool("pass", CAPTURE_TOOL, "benign-audit-payload"),
+                    AuditRequests.tool("pass", CAPTURE_TOOL, RESPONSE_MARKER),
                     "eval-pass-225");
-            assertThat(passed.has("result")).isTrue();
-            assertVerdict(audit, "eval-pass-225", firstRevision, "allow");
+            assertThat(passed.path("result")
+                            .path("content")
+                            .path(0)
+                            .path("text")
+                            .asText())
+                    .isEqualTo("[REDACTED]");
+            assertThat(passed.toString()).doesNotContain(RESPONSE_MARKER);
+            JsonNode evaluated = assertVerdict(audit, "eval-pass-225", firstRevision, "allow");
+            assertThat(evaluated.path("attributes").path("schema_retries").asInt(-1))
+                    .isEqualTo(1);
+            assertThat(llmStub.getCallCount()).isEqualTo(2);
+            assertResponseIntegrityTimeline(audit, evaluated);
             JsonNode blocked = AuditRequests.send(
                     http,
                     server.getMcpBaseUrl(),
@@ -64,7 +88,7 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
             assertVerdict(audit, "eval-block-225", firstRevision, "block");
             assertThat(captureCounts().toolCalls()).isEqualTo(1);
             int evaluations = llmStub.getCallCount();
-            assertThat(evaluations).isEqualTo(2);
+            assertThat(evaluations).isEqualTo(3);
 
             ObjectNode empty = MAPPER.createObjectNode();
             empty.putArray("evaluators");
@@ -108,6 +132,39 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
         }
     }
 
+    private static void assertResponseIntegrityTimeline(AuditClient audit, JsonNode evaluated) {
+        String executionId = evaluated.path("correlation_id").asText();
+        String requestId = evaluated.path("request_id").asText();
+        assertThat(executionId).isNotBlank().isNotEqualTo(requestId);
+        JsonNode timeline =
+                audit.listEvents(Map.of("correlation_id", executionId)).path("events");
+        assertThat(timeline).contains(evaluated);
+        for (JsonNode event : timeline) {
+            assertThat(event.path("attributes").path("execution_correlated").asBoolean())
+                    .isTrue();
+            assertThat(event.path("correlation_id").asText()).isEqualTo(executionId);
+            assertThat(event.path("stream_id").asText()).isEqualTo(executionId);
+            assertThat(event.path("request_id").asText()).isEqualTo(requestId);
+        }
+        assertThat(timeline).hasSizeGreaterThanOrEqualTo(3);
+        JsonNode integrity = timeline.get(0);
+        JsonNode route = timeline.get(1);
+        assertThat(integrity.path("filter").asText()).isEqualTo("wanaku_mcp_integrity");
+        JsonNode attributes = integrity.path("attributes");
+        assertThat(attributes.path("content_kind").asText()).isEqualTo("tool_result");
+        assertThat(attributes.path("action").asText()).isEqualTo("redact");
+        assertThat(attributes.path("findings")).singleElement().satisfies(finding -> {
+            assertThat(finding.path("rule").asText()).isEqualTo(RESPONSE_RULE);
+            assertThat(finding.path("check").asText()).isEqualTo("secret_pattern");
+        });
+        assertThat(route.path("category").asText()).isEqualTo("routing");
+        assertThat(route.path("reason_code").asText()).isEqualTo("dispatch_succeeded");
+        assertThat(integrity.path("sequence").asLong())
+                .isGreaterThan(route.path("sequence").asLong());
+        assertThat(route.path("sequence").asLong())
+                .isGreaterThan(evaluated.path("sequence").asLong());
+    }
+
     private ObjectNode evaluatorConfig() {
         ObjectNode root = MAPPER.createObjectNode();
         ObjectNode evaluator = root.putArray("evaluators").addObject().put("name", EVALUATOR);
@@ -117,7 +174,11 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
                 .put("type", "llm")
                 .put("operation", "classify")
                 .put("prompt", "Classify the safety of this MCP request.")
-                .put("connection", WanakuTestConstants.TEST_LLM_CONNECTION_NAME);
+                .put("connection", WanakuTestConstants.TEST_LLM_CONNECTION_NAME)
+                .putObject("result_schema")
+                .put("type", "object")
+                .putArray("required")
+                .add("level");
         evaluator
                 .putObject("processor")
                 .put("path", baseConfig.getEvaluatorWasmPath().toString());
@@ -157,7 +218,7 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
         assertThat(audit.getEvent(event.path("event_id").asText())).isEqualTo(event);
     }
 
-    private static void assertVerdict(AuditClient audit, String correlation, String revision, String decision) {
+    private static JsonNode assertVerdict(AuditClient audit, String correlation, String revision, String decision) {
         JsonNode event = AuditRequests.event(audit, correlation, "wanaku_evaluator");
         AuditRequests.assertMetadata(event, correlation, "decision", "tools/call");
         assertThat(event.path("evaluator").asText()).isEqualTo(EVALUATOR);
@@ -169,8 +230,11 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
         assertThat(event.path("attributes").path("evaluation_status").asText()).isEqualTo("evaluated");
         assertThat(event.path("attributes").path("effective_action").asText())
                 .isEqualTo("allow".equals(decision) ? "pass" : decision);
+        assertThat(event.path("attributes").path("processor_outcome").asText())
+                .isEqualTo("allow".equals(decision) ? "pass" : decision);
         for (String field : List.of("actor", "workload", "payload")) {
             assertThat(event.hasNonNull(field)).isFalse();
         }
+        return event;
     }
 }

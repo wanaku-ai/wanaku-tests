@@ -98,8 +98,7 @@ class VirtualNamespacePolicyITCase extends GovernanceTestBase {
 
     private void assertBothRulesRecorded(AuditClient audit, String correlation, String operation) {
         Set<String> matchedRuleIds = new HashSet<>();
-        JsonNode events =
-                audit.listEvents(Map.of("correlation_id", correlation)).path("events");
+        var events = AuditRequests.eventsForRequest(audit, correlation);
         for (JsonNode event : events) {
             if ("wanaku_action_policy".equals(event.path("filter").asText())
                     && operation.equals(event.path("operation").asText())) {
