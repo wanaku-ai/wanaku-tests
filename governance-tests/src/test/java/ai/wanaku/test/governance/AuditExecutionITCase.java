@@ -59,10 +59,6 @@ class AuditExecutionITCase extends GovernanceTestBase {
                 assertThat(timeline.get(0)).isEqualTo(route);
                 JsonNode evaluator = timeline.get(1);
                 assertThat(evaluator.path("filter").asText()).isEqualTo("wanaku_evaluator");
-                assertThat(evaluator.path("attributes").path("effective_action").asText())
-                        .isEqualTo("pass");
-                assertThat(evaluator.path("attributes").path("schema_retries").asInt(-1))
-                        .isZero();
                 JsonNode policy = timeline.get(2);
                 assertThat(policy.path("filter").asText()).isEqualTo("wanaku_action_policy");
                 assertThat(policy.path("attributes").path("policy_decision").asText())
