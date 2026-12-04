@@ -22,12 +22,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import ai.wanaku.test.client.EvaluatorClient;
+import ai.wanaku.test.config.TestConfiguration;
+import ai.wanaku.test.managers.MockMcpServerManager;
 import ai.wanaku.test.utils.PortUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
 
@@ -38,8 +41,13 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
     private static final String OTHER_TEXT = "other peer conversation marker";
     private static final String ANONYMOUS_TEXT = "anonymous conversation marker";
     private static final String FOREIGN_TOOL = "capture_isolated_tool";
+    private static final String SHARED_TOOL = "scope_shared_tool";
+    private static final String OWNER_DESCRIPTION = "Records owner scope";
+    private static final String FOREIGN_DESCRIPTION = "Foreign namespace duplicate";
+    private static final String SHARED_TOOL_PROPERTY = "capture.scope-shared-tool";
     private static final List<String> OWNER_TOOLS = List.of(
             CAPTURE_TOOL,
+            SHARED_TOOL,
             "capture_typed_tool",
             "capture_structured_tool",
             "capture_error_tool",
@@ -56,6 +64,14 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
     private String ownerDigest;
     private String otherDigest;
 
+    @Override
+    protected void checkAdditionalRequirements(TestConfiguration config) {
+        String property = "wanaku.test.server.namespace-authorization-filter";
+        assumeThat(Boolean.getBoolean(property))
+                .as("Evaluator scope requires the wanaku_namespace_authorization filter (set -D%s=true)", property)
+                .isTrue();
+    }
+
     @Test
     void evaluatorUsesOnlyCatalogAndHistoryAuthorizedForTheRequest() throws Exception {
         createCertificates();
@@ -67,7 +83,10 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
         mcpWithoutGrantsPort = listenerPorts[2];
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         registerCaptureForward(OWNER);
-        registerLabeledCaptureForward(OTHER, Map.of(), startAdditionalCaptureServer());
+        registerLabeledCaptureForward(
+                OTHER,
+                Map.of(),
+                startAdditionalCaptureServer(additional -> additional.addSystemProperty(SHARED_TOOL_PROPERTY, "true")));
         registerEvaluator();
         llmStub.respondWithContent("[]");
 
@@ -79,20 +98,30 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
             capture(anonymous, ANONYMOUS_TEXT);
 
             String secureMcp = "https://localhost:" + secureMcpPort;
-            assertList(owner, secureMcp, OWNER, OWNER_TOOLS);
+            // The action checks its host imports before proposing the shared and foreign-only tools.
+            llmStub.respondWithContent("[\"" + SHARED_TOOL + "\",\"" + FOREIGN_TOOL + "\"]");
+            JsonNode filteredTools = assertList(owner, secureMcp, OWNER, List.of(SHARED_TOOL));
+            assertThat(filteredTools.get(0).path("description").asText()).isEqualTo(OWNER_DESCRIPTION);
             assertThat(llmStub.getLastPrompt())
-                    .contains("- " + CAPTURE_TOOL + ":", OWNER_TEXT)
-                    .doesNotContain(FOREIGN_TOOL, OTHER_TEXT, ANONYMOUS_TEXT);
+                    .contains("- " + SHARED_TOOL + ": " + OWNER_DESCRIPTION, OWNER_TEXT)
+                    .doesNotContain(FOREIGN_TOOL, FOREIGN_DESCRIPTION, OTHER_TEXT, ANONYMOUS_TEXT);
 
+            llmStub.respondWithContent("[]");
             assertList(other, secureMcp, OWNER, OWNER_TOOLS);
             assertThat(llmStub.getLastPrompt())
                     .contains("- " + CAPTURE_TOOL + ":", OTHER_TEXT)
                     .doesNotContain(FOREIGN_TOOL, OWNER_TEXT, ANONYMOUS_TEXT);
 
-            assertList(owner, secureMcp, OTHER, List.of(FOREIGN_TOOL));
+            assertList(owner, secureMcp, OTHER, List.of(SHARED_TOOL, FOREIGN_TOOL));
             assertThat(llmStub.getLastPrompt())
-                    .contains("- " + FOREIGN_TOOL + ":")
-                    .doesNotContain(CAPTURE_TOOL, "## Conversation Context", OWNER_TEXT, OTHER_TEXT, ANONYMOUS_TEXT);
+                    .contains("- " + FOREIGN_TOOL + ":", "- " + SHARED_TOOL + ": " + FOREIGN_DESCRIPTION)
+                    .doesNotContain(
+                            OWNER_DESCRIPTION,
+                            CAPTURE_TOOL,
+                            "## Conversation Context",
+                            OWNER_TEXT,
+                            OTHER_TEXT,
+                            ANONYMOUS_TEXT);
 
             assertList(owner, "https://localhost:" + mcpWithoutGrantsPort, OWNER, OWNER_TOOLS);
             assertThat(llmStub.getLastPrompt())
@@ -104,6 +133,11 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
             assertDenied(list(anonymous, secureMcp, OWNER));
             assertThat(llmStub.getCallCount()).isEqualTo(calls);
         }
+    }
+
+    @Override
+    protected void configureCaptureServer(MockMcpServerManager capture) {
+        capture.addSystemProperty(SHARED_TOOL_PROPERTY, "true");
     }
 
     @Override
@@ -183,9 +217,9 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
 
     private void registerEvaluator() throws IOException {
         Path processor;
-        try (var resource = getClass().getResourceAsStream("/evaluator-authorized-scope/pass.wat")) {
+        try (var resource = getClass().getResourceAsStream("/evaluator-authorized-scope/scoped-reads.wat")) {
             assertThat(resource).isNotNull();
-            processor = files.resolve("pass.wat");
+            processor = files.resolve("scoped-reads.wat");
             Files.copy(resource, processor);
         }
         var response = new EvaluatorClient(server.getBaseUrl(), null)
@@ -219,14 +253,16 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
         return AuditRequests.send(http, baseUrl, namespace, body, CONVERSATION);
     }
 
-    private void assertList(HttpClient http, String baseUrl, String namespace, List<String> expectedTools)
+    private JsonNode assertList(HttpClient http, String baseUrl, String namespace, List<String> expectedTools)
             throws Exception {
         int calls = llmStub.getCallCount();
         JsonNode response = list(http, baseUrl, namespace);
-        assertThat(response.path("result").path("tools").findValuesAsText("name"))
+        JsonNode tools = response.path("result").path("tools");
+        assertThat(tools.findValuesAsText("name"))
                 .as("Tool discovery response: %s", response)
                 .containsExactlyInAnyOrderElementsOf(expectedTools);
         assertThat(llmStub.getCallCount()).isEqualTo(calls + 1);
+        return tools;
     }
 
     private void assertDenied(JsonNode response) {

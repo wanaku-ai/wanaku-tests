@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.awaitility.Awaitility;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -208,10 +209,16 @@ abstract class GovernanceTestBase {
     }
 
     protected MockMcpServerManager startAdditionalCaptureServer() throws Exception {
+        return startAdditionalCaptureServer(additional -> {});
+    }
+
+    protected MockMcpServerManager startAdditionalCaptureServer(Consumer<MockMcpServerManager> configure)
+            throws Exception {
         MockMcpServerManager additional = new MockMcpServerManager(CAPTURE_JAR, baseConfig);
         additionalCaptureServers.add(additional);
         additional.prepare();
         additional.addSystemProperty("capture.isolated-catalog", "true");
+        configure.accept(additional);
         additional.start(getClass().getSimpleName());
         return additional;
     }
