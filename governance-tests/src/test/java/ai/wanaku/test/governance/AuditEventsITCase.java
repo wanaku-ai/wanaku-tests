@@ -231,6 +231,17 @@ final class AuditRequests {
 
     static JsonNode send(HttpClient http, String baseUrl, String namespace, JsonNode body, String correlation)
             throws Exception {
+        return send(http, baseUrl, namespace, body, correlation, Map.of());
+    }
+
+    static JsonNode send(
+            HttpClient http,
+            String baseUrl,
+            String namespace,
+            JsonNode body,
+            String correlation,
+            Map<String, String> headers)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + "/" + namespace + "/mcp"))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
@@ -238,6 +249,7 @@ final class AuditRequests {
                 .header("x-actor", "forged-actor")
                 .header("x-workload", "forged-workload")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        headers.forEach(request::header);
         if (correlation != null) {
             request.header("x-request-id", correlation);
         }
