@@ -20,8 +20,8 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 /**
  * Failures of a local LLM evaluator follow {@code on_failure} in enforce mode. The deterministic LLM
- * stub produces HTTP errors, blank results, timeouts, refused connections, and results that fail
- * schema validation. The evaluator has a result schema in every case. Only schema rejection
+ * stub produces HTTP errors, invalid completion envelopes, blank results, timeouts, refused
+ * connections, and results that fail schema validation. The evaluator has a result schema in every case. Only schema rejection
  * triggers a correction request.
  *
  * <p>{@code on_failure: deny} must block the call with {@code -32001} before it reaches the
@@ -32,6 +32,7 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
 
     private static final String NAMESPACE = "llm-failures";
     private static final String EVALUATOR = "llm-failure-safety";
+    private static final String UPSTREAM_DIAGNOSTIC = "upstream-private-diagnostic";
     /** The server LLM client times out after 10 seconds; the stub holds each response longer. */
     private static final Duration SLOWER_THAN_CLIENT_TIMEOUT = Duration.ofSeconds(13);
 
@@ -48,6 +49,7 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
                         Arguments.of(onFailure, "http-error", "evaluator_llm_failed", 1),
                         Arguments.of(onFailure, "unauthorized", "evaluator_remote_auth_failed", 1),
                         Arguments.of(onFailure, "forbidden", "evaluator_remote_auth_failed", 1),
+                        Arguments.of(onFailure, "invalid-envelope", "evaluator_llm_failed", 1),
                         Arguments.of(onFailure, "empty-result", "evaluator_llm_failed", 1),
                         Arguments.of(onFailure, "whitespace-result", "evaluator_llm_failed", 1),
                         Arguments.of(onFailure, "timeout", "evaluator_remote_timeout", 1),
@@ -81,8 +83,15 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
                 .isEqualTo(200);
 
         switch (scenario) {
-            case "http-error" -> llmStub.failWithStatus(500);
-            case "unauthorized" -> llmStub.failWithStatus(401);
+            case "unauthorized" -> llmStub.respondWithStatus(401, "text/plain", UPSTREAM_DIAGNOSTIC);
+            case "invalid-envelope" ->
+                llmStub.respondWithStatus(
+                        200,
+                        "application/json",
+                        MAPPER.createObjectNode()
+                                .put("detail", UPSTREAM_DIAGNOSTIC)
+                                .toString());
+            case "http-error" -> llmStub.respondWithStatus(500, "text/plain", UPSTREAM_DIAGNOSTIC);
             case "forbidden" -> llmStub.failWithStatus(403);
             case "whitespace-result" -> llmStub.respondWithContent(" ");
             case "empty-result" -> llmStub.respondWithContent("");
@@ -115,6 +124,8 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
                         .isTrue();
                 assertThat(captureCounts().toolCalls()).isEqualTo(1);
             }
+            assertThat(response.toString())
+                    .doesNotContain(WanakuTestConstants.TEST_LLM_CONNECTION_SECRET, UPSTREAM_DIAGNOSTIC);
             assertThat(llmStub.getCallCount()).as("LLM calls for %s", scenario).isEqualTo(llmCalls);
 
             JsonNode event = AuditRequests.event(audit, correlation, "wanaku_evaluator");
@@ -128,8 +139,8 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
             assertThat(attributes.path("would_be_action").asText()).isEqualTo(action);
             assertThat(attributes.path("effective_action").asText()).isEqualTo(action);
             assertThat(event.toString())
-                    .as("The audit event must not disclose the LLM credential")
-                    .doesNotContain(WanakuTestConstants.TEST_LLM_CONNECTION_SECRET);
+                    .as("The audit event must not disclose the LLM credential or upstream diagnostic")
+                    .doesNotContain(WanakuTestConstants.TEST_LLM_CONNECTION_SECRET, UPSTREAM_DIAGNOSTIC);
         }
     }
 }

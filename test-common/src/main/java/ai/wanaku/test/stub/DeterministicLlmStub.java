@@ -49,7 +49,10 @@ public final class DeterministicLlmStub {
     private final AtomicInteger callCount = new AtomicInteger();
     private final AtomicReference<String> nextContent = new AtomicReference<>();
     private volatile String denyMarker;
-    private volatile int failureStatus;
+    private volatile RawResponse rawResponse;
+
+    private record RawResponse(int status, String contentType, byte[] body) {}
+
     private volatile String fixedContent;
     private volatile Duration responseDelay = Duration.ZERO;
 
@@ -105,7 +108,12 @@ public final class DeterministicLlmStub {
 
     /** Answers every chat completion with this HTTP status and no body; {@code 0} restores verdicts. */
     public void failWithStatus(int status) {
-        this.failureStatus = status;
+        respondWithStatus(status, "text/plain", "");
+    }
+
+    /** Answers chat completions with the supplied status, content type, and raw body. */
+    public void respondWithStatus(int status, String contentType, String body) {
+        rawResponse = status == 0 ? null : new RawResponse(status, contentType, body.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Returns this exact message content instead of a verdict; {@code null} restores verdicts. */
@@ -133,8 +141,14 @@ public final class DeterministicLlmStub {
 
             String userPrompt = extractUserPrompt(exchange);
             Thread.sleep(responseDelay.toMillis());
-            if (failureStatus != 0) {
-                exchange.sendResponseHeaders(failureStatus, -1);
+            RawResponse response = rawResponse;
+            if (response != null) {
+                byte[] body = response.body();
+                exchange.getResponseHeaders().set("Content-Type", response.contentType());
+                exchange.sendResponseHeaders(response.status(), body.length == 0 ? -1 : body.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(body);
+                }
                 return;
             }
             String content = nextContent.getAndSet(null);
