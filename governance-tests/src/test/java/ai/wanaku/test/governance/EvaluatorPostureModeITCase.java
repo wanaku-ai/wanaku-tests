@@ -216,14 +216,17 @@ class EvaluatorPostureModeITCase extends GovernanceTestBase {
     }
 
     @Test
-    void enforceReturnsOnlySelectedToolsVisibleInTheRequestNamespace() throws Exception {
+    void enforceWithholdsToolsWithoutAnAuthorizedEvaluatorScope() throws Exception {
         Path assemblyFilter = baseConfig.getEvaluatorWasmPath().resolveSibling("assembly_filter_action.wasm");
         assumeThat(Files.exists(assemblyFilter))
                 .as("The assembly-filter WASM is required")
                 .isTrue();
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         registerCaptureForward(NAMESPACE);
-        connect(NAMESPACE);
+        connect(NAMESPACE)
+                .when()
+                .toolsList(page -> assertThat(page.tools()).anyMatch(tool -> CAPTURE_TOOL.equals(tool.name())))
+                .thenAssertResults();
         registerEvaluator(EvaluatorConfigs.llm(EVALUATOR, "tools/list", NAMESPACE, "filter", assemblyFilter, null));
         llmStub.respondWithContent("[\"" + CAPTURE_TOOL + "\",\"unknown-tool\"]");
 
@@ -239,16 +242,15 @@ class EvaluatorPostureModeITCase extends GovernanceTestBase {
 
             assertThat(response.path("jsonrpc").asText()).isEqualTo("2.0");
             assertThat(response.path("id").asText()).isEqualTo(requestId);
-            assertThat(response.path("result").path("tools")).singleElement().satisfies(tool -> {
-                assertThat(tool.path("name").asText()).isEqualTo(CAPTURE_TOOL);
-                assertThat(tool.path("inputSchema").path("properties").has("payload"))
-                        .isTrue();
-            });
+            JsonNode tools = response.path("result").path("tools");
+            assertThat(tools.isArray())
+                    .as("Filtered tools/list response: %s", response)
+                    .isTrue();
+            assertThat(tools).isEmpty();
             assertThat(llmStub.getCallCount()).isEqualTo(1);
             assertThat(llmStub.getLastPrompt())
-                    .containsPattern("(?s)## Request: tools/list.*## Available Tools")
-                    .contains("- " + CAPTURE_TOOL + ": Records the invocation and echoes the payload")
-                    .doesNotContain("## Conversation Context", "Arguments:");
+                    .contains("## Request: tools/list")
+                    .doesNotContain("## Available Tools", CAPTURE_TOOL, "## Conversation Context", "Arguments:");
             JsonNode attributes =
                     AuditRequests.event(audit, requestId, "wanaku_evaluator").path("attributes");
             assertThat(attributes.path("evaluation_status").asText()).isEqualTo("evaluated");
