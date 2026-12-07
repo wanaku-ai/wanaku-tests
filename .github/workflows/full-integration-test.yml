@@ -108,6 +108,20 @@ jobs:
           echo "::group::Cloning Wanaku (${WANAKU_REPO}@${WANAKU_BRANCH})"
           git clone --depth 1 --branch "${WANAKU_BRANCH}" \
             "https://github.com/${WANAKU_REPO}.git" source/wanaku
+          # The evaluator companion branch can predate the routing audit API
+          # required by the governance suite. Rebase only the runner checkout.
+          if [ -f source/wanaku/types/src/authorization.rs ] &&
+             [ ! -f source/wanaku/filters/src/routing_audit.rs ]; then
+            git -C source/wanaku fetch --unshallow origin
+            git -C source/wanaku fetch https://github.com/wanaku-ai/wanaku.git refs/heads/main
+            if ! git -C source/wanaku -c user.name="Integration CI" -c user.email="ci@example.invalid" \
+              rebase FETCH_HEAD; then
+              git -C source/wanaku rebase --abort
+              exit 1
+            fi
+            test -f source/wanaku/types/src/authorization.rs
+            test -f source/wanaku/filters/src/routing_audit.rs
+          fi
           echo "::endgroup::"
 
           echo "::group::Cloning CIC (${CIC_REPO}@${CIC_BRANCH})"
