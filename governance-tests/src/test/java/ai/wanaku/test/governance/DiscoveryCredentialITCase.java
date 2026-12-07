@@ -53,7 +53,7 @@ class DiscoveryCredentialITCase extends GovernanceTestBase {
         startDiscoveryUpstream(BASIC);
         startServer(binding("basic", "[env:TEST_DISCOVERY_USER, env:TEST_DISCOVERY_PASSWORD]", NAMESPACE));
         JsonNode registered = registerForward(BINDING);
-        assertThat(registered.path("tools_discovered").asInt()).isEqualTo(1);
+        assertThat(registered.path("tools_discovered").asInt(-1)).isEqualTo(1);
         assertThat(registered.at("/forward/serverInfo/instructions").asText()).isEqualTo("fixture <redacted>");
 
         int requestsAfterRegistration = upstreamRequests.get();
@@ -76,7 +76,7 @@ class DiscoveryCredentialITCase extends GovernanceTestBase {
     void discoveryWithoutBindingUsesNoAuthorizationAndEmitsNoCredentialEvent() throws Exception {
         startDiscoveryUpstream(null);
         startServer("");
-        assertThat(registerForward(null).path("tools_discovered").asInt()).isEqualTo(1);
+        assertThat(registerForward(null).path("tools_discovered").asInt(-1)).isEqualTo(1);
         assertThat(discoveryEvents()).isEmpty();
     }
 
@@ -166,7 +166,9 @@ class DiscoveryCredentialITCase extends GovernanceTestBase {
                             .build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
-            return MAPPER.readTree(response.body());
+            JsonNode data = MAPPER.readTree(response.body()).path("data");
+            assertThat(data.isObject()).as("Forward registration response data").isTrue();
+            return data;
         }
     }
 
