@@ -25,6 +25,7 @@ public class TestConfiguration {
     private final String actionPolicyJson;
     private final String governanceJson;
     private final String auditJson;
+    private final String mcpIntegrityRulesJson;
     private final String extraWanakuConfig;
     private final boolean persistenceEnabled;
     private final String llmConnectionUrl;
@@ -47,6 +48,7 @@ public class TestConfiguration {
         this.actionPolicyJson = builder.actionPolicyJson;
         this.governanceJson = builder.governanceJson;
         this.auditJson = builder.auditJson;
+        this.mcpIntegrityRulesJson = builder.mcpIntegrityRulesJson;
         this.extraWanakuConfig = builder.extraWanakuConfig;
         this.persistenceEnabled = builder.persistenceEnabled;
         this.llmConnectionUrl = builder.llmConnectionUrl;
@@ -110,6 +112,7 @@ public class TestConfiguration {
                 .actionPolicyJson(actionPolicyJson)
                 .governanceJson(governanceJson)
                 .auditJson(auditJson)
+                .mcpIntegrityRulesJson(mcpIntegrityRulesJson)
                 .extraWanakuConfig(extraWanakuConfig)
                 .persistenceEnabled(persistenceEnabled)
                 .llmConnectionUrl(llmConnectionUrl);
@@ -349,6 +352,10 @@ public class TestConfiguration {
         return governanceJson;
     }
 
+    public String getMcpIntegrityRulesJson() {
+        return mcpIntegrityRulesJson;
+    }
+
     public String getAuditJson() {
         return auditJson;
     }
@@ -393,6 +400,7 @@ public class TestConfiguration {
         private String actionPolicyJson;
         private String governanceJson;
         private String auditJson;
+        private String mcpIntegrityRulesJson;
         private String extraWanakuConfig;
         private boolean persistenceEnabled = true;
         private String llmConnectionUrl;
@@ -474,6 +482,11 @@ public class TestConfiguration {
 
         public Builder governanceJson(String governanceJson) {
             this.governanceJson = governanceJson;
+            return this;
+        }
+
+        public Builder mcpIntegrityRulesJson(String rulesJson) {
+            this.mcpIntegrityRulesJson = rulesJson;
             return this;
         }
 

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -46,6 +47,7 @@ public final class DeterministicLlmStub {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicInteger callCount = new AtomicInteger();
+    private final AtomicReference<String> nextContent = new AtomicReference<>();
     private volatile String denyMarker;
     private volatile int failureStatus;
     private volatile String fixedContent;
@@ -111,6 +113,11 @@ public final class DeterministicLlmStub {
         this.fixedContent = content;
     }
 
+    /** Overrides the message content for one completion, then resumes the configured responses. */
+    public void respondOnceWithContent(String content) {
+        nextContent.set(content);
+    }
+
     /** Waits this long before each response, to exceed the client timeout of the server. */
     public void delayResponses(Duration delay) {
         this.responseDelay = delay;
@@ -130,7 +137,10 @@ public final class DeterministicLlmStub {
                 exchange.sendResponseHeaders(failureStatus, -1);
                 return;
             }
-            String content = fixedContent;
+            String content = nextContent.getAndSet(null);
+            if (content == null) {
+                content = fixedContent;
+            }
             if (content == null) {
                 String marker = denyMarker;
                 boolean deny = marker != null && !marker.isBlank() && userPrompt.contains(marker);

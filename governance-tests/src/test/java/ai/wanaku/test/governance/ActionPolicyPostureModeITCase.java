@@ -3,7 +3,6 @@ package ai.wanaku.test.governance;
 import java.net.http.HttpClient;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import ai.wanaku.test.client.ActionPolicyClient;
 import ai.wanaku.test.client.AuditClient;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -89,8 +88,7 @@ class ActionPolicyPostureModeITCase extends GovernanceTestBase {
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null);
                 HttpClient http = HttpClient.newHttpClient()) {
             for (Decision decision : runDecisions(policies, http)) {
-                JsonNode events = audit.listEvents(Map.of("correlation_id", decision.correlation()))
-                        .path("events");
+                List<JsonNode> events = AuditRequests.eventsForRequest(audit, decision.correlation());
                 List<String> filters = new ArrayList<>();
                 events.forEach(event -> filters.add(event.path("filter").asText()));
                 assertThat(filters)

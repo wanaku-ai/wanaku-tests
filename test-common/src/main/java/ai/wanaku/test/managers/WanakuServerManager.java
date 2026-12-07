@@ -264,6 +264,10 @@ public class WanakuServerManager extends ProcessManager {
         // that predate that change abort startup on the unknown filter types.
         if (config.isGovernanceEnabled()) {
             lines.add("      - filter: wanaku_action_policy");
+            if (config.getMcpIntegrityRulesJson() != null) {
+                lines.add("      - filter: wanaku_mcp_integrity");
+                lines.add("        rules: " + config.getMcpIntegrityRulesJson());
+            }
             lines.add("      - filter: wanaku_evaluator");
         }
 
