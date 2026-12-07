@@ -58,6 +58,7 @@ class McpIntegrityITCase extends GovernanceTestBase {
                     AuditRequests.tool("redact", CAPTURE_TOOL, MARKER),
                     "integrity-redact");
             assertThat(redacted.at("/result/content/0/text").asText()).contains("payload=[REDACTED]");
+            assertThat(redacted.toString()).doesNotContain(MARKER);
 
             var errorCall = AuditRequests.tool("tool-error", "capture_error_tool", "");
             errorCall.withObject("/params/arguments").removeAll();
