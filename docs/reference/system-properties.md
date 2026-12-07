@@ -28,6 +28,7 @@ These properties change the configuration that the tests give to a managed serve
 |----------|---------|-------------|
 | `wanaku.test.server.mcp-id-filter` | `false` | Adds the `wanaku_mcp_id` filter to the pipeline. Set it for servers that include [wanaku-ai/wanaku#1849](https://github.com/wanaku-ai/wanaku/pull/1849). Older servers stop at startup with this filter. |
 | `wanaku.test.server.a2a-enabled` | `false` | Turns on the managed A2A listener and the A2A filters, and runs the `a2a-tests` module. |
+| `wanaku.test.server.conversation-trace` | `false` | Runs the conversation trace tests. Set it only for servers that support the `wanaku_conversation_trace` and `wanaku_mcp_unsupported` filters. |
 | `wanaku.test.server.forward-headers` | not set | Comma-separated list of request headers that the server can forward to upstream MCP servers (`WANAKU_FORWARD_HEADERS`). Header forwarding is denied by default ([wanaku-ai/wanaku#873](https://github.com/wanaku-ai/wanaku/issues/873)). `mcp-forwarding-tests` sets it to `Authorization`. |
 | `wanaku.test.server.governance` | `false` | Adds the `wanaku_action_policy` and `wanaku_evaluator` filters to the pipeline. |
 | `wanaku.test.server.action-policy` | not set | Action policy (JSON) for the `action_policy` key of `wanaku.yaml`. `a2a-tests` sets it in its POM. |

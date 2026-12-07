@@ -332,6 +332,13 @@ jobs:
               source/wanaku/server/src/default.yaml 2>/dev/null; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.mcp-id-filter=true"
           fi
+          # The trace suite mirrors both filters into its isolated test pipeline.
+          if grep -qE '^[[:space:]]*-[[:space:]]*filter:[[:space:]]*wanaku_conversation_trace[[:space:]]*$' \
+              source/wanaku/server/src/default.yaml 2>/dev/null &&
+              grep -qE '^[[:space:]]*-[[:space:]]*filter:[[:space:]]*wanaku_mcp_unsupported[[:space:]]*$' \
+              source/wanaku/server/src/default.yaml 2>/dev/null; then
+            EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.conversation-trace=true"
+          fi
           if grep -qE '^[[:space:]]*-[[:space:]]*filter:[[:space:]]*wanaku_a2a[[:space:]]*$' \
               source/wanaku/server/src/default.yaml 2>/dev/null; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.a2a-enabled=true"

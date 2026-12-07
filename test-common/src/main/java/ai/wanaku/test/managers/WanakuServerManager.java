@@ -246,6 +246,10 @@ public class WanakuServerManager extends ProcessManager {
                 "      - filter: mcp",
                 "        on_invalid: continue"));
 
+        if (conversationTracingEnabled) {
+            lines.add(3, "    downstream_read_timeout_ms: 1000");
+        }
+
         if (config.isA2aEnabled()) {
             lines.add(1, "  - name: a2a");
             lines.add(2, "    address: \"0.0.0.0:" + a2aPort + "\"");

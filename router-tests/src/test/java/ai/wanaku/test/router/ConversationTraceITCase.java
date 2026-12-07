@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
+import ai.wanaku.test.client.ForwardsClient;
+import ai.wanaku.test.client.RawMcpClient;
 import ai.wanaku.test.config.TestConfiguration;
 import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -40,6 +42,9 @@ class ConversationTraceITCase {
 
     @BeforeEach
     void requireManagedServer() {
+        assumeThat(Boolean.getBoolean("wanaku.test.server.conversation-trace"))
+                .as("The server must support the conversation trace filters")
+                .isTrue();
         config = TestConfiguration.fromSystemProperties();
         assumeThat(config.getServerBinaryPath() != null && Files.exists(config.getServerBinaryPath()))
                 .as("A managed Wanaku server binary is required")
@@ -154,31 +159,107 @@ class ConversationTraceITCase {
     @Test
     void recordsAnUploadRejectedBeforeTheMcpBodyIsRead() throws Exception {
         startServer(32);
+        assertUploadStatus("oversized-upload", 64 * 1024 * 1024, "", 413);
+        assertUploadTrace("oversized-upload", "rejected", 413);
+    }
+
+    @Test
+    void recordsATimeoutWhileReadingTheMcpBody() throws Exception {
+        startServer(32);
+        assertUploadStatus("stalled-upload", 64, "{", 408);
+        assertUploadTrace("stalled-upload", "timeout", 408);
+    }
+
+    private void assertUploadStatus(String conversation, int contentLength, String body, int status) throws Exception {
         URI mcp = URI.create(server.getMcpBaseUrl());
-        // An oversized Content-Length lets the listener reject the request at the transport layer.
         try (Socket upload = new Socket()) {
             upload.connect(new InetSocketAddress(mcp.getHost(), mcp.getPort()), 5_000);
             upload.setSoTimeout(5_000);
-            String headers = "POST /default/mcp HTTP/1.1\r\n"
+            // Keep the connection open so a partial upload reaches the server's read timeout.
+            String request = "POST /default/mcp HTTP/1.1\r\n"
                     + "Host: localhost\r\n"
                     + "Connection: close\r\n"
                     + "Content-Type: application/json\r\n"
-                    + "Content-Length: 67108864\r\n"
-                    + "X-Conversation-Id: oversized-upload\r\n\r\n";
-            upload.getOutputStream().write(headers.getBytes(StandardCharsets.US_ASCII));
+                    + "Content-Length: " + contentLength + "\r\n"
+                    + "X-Conversation-Id: " + conversation + "\r\n\r\n"
+                    + body;
+            upload.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
             var response =
                     new BufferedReader(new InputStreamReader(upload.getInputStream(), StandardCharsets.US_ASCII));
-            assertThat(response.readLine()).startsWith("HTTP/1.1 413 ");
+            assertThat(response.readLine()).startsWith("HTTP/1.1 " + status + " ");
         }
+    }
 
-        JsonNode span = awaitTimeline(CONVERSATIONS + "/oversized-upload", 1).at("/spans/0");
+    private void assertUploadTrace(String conversation, String outcome, int status) {
+        JsonNode span = awaitTimeline(CONVERSATIONS + "/" + conversation, 1).at("/spans/0");
         assertThat(span.path("category").asText()).isEqualTo("mcp_request");
-        assertThat(span.path("status").asText()).isEqualTo("rejected");
-        assertThat(span.at("/attributes/http_status").asInt()).isEqualTo(413);
+        assertThat(span.path("status").asText()).isEqualTo(outcome);
+        assertThat(span.at("/attributes/http_status").asInt()).isEqualTo(status);
+    }
+
+    @Test
+    void tracesSuccessfulForwardedToolCall() throws Exception {
+        assertForwardedToolOutcome(false, "ok");
+    }
+
+    @Test
+    void tracesToolErrorOverSuccessfulHttpTransport() throws Exception {
+        assertForwardedToolOutcome(true, "error");
+    }
+
+    private void assertForwardedToolOutcome(boolean toolError, String expectedStatus) throws Exception {
+        startServer(32);
+        try (var upstream = new TraceToolUpstream();
+                var client = new RawMcpClient(server.getMcpBaseUrl() + "/default/mcp")) {
+            new ForwardsClient(server.getBaseUrl(), null).add("trace-upstream", upstream.endpoint(), "default");
+            client.initialize();
+            // Forward discovery runs asynchronously after registration.
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+                var response = client.send(
+                        """
+                        {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+                        """);
+                assertThat(response.statusCode()).isEqualTo(200);
+                assertThat(mapper.readTree(response.body()).at("/result/tools"))
+                        .anyMatch(tool ->
+                                TraceToolUpstream.TOOL.equals(tool.path("name").asText()));
+            });
+            var response = client.send(
+                    """
+                    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                      "name":"%s","arguments":{"fail":%b},"_meta":{"traceparent":"%s"}
+                    }}
+                    """
+                            .formatted(TraceToolUpstream.TOOL, toolError, traceparent(TRACE_ID, REMOTE_PARENT)));
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+            JsonNode result = mapper.readTree(response.body()).required("result");
+            assertThat(result.required("isError").booleanValue()).isEqualTo(toolError);
+            assertThat(result.at("/content/0/text").asText()).isEqualTo(TraceToolUpstream.RESULT_TEXT);
+
+            JsonNode timeline = awaitTimeline(TRACES + "/" + TRACE_ID, 1);
+            JsonNode root = spanByCategory(timeline, "mcp_request");
+            JsonNode forwarded = spanByCategory(timeline, "forwarded_tool");
+            assertThat(root.path("status").asText()).isEqualTo(expectedStatus);
+            assertThat(root.at("/attributes/http_status").asInt()).isEqualTo(200);
+            assertThat(forwarded.path("status").asText()).isEqualTo(expectedStatus);
+            assertThat(forwarded.path("parent_span_id").asText())
+                    .isEqualTo(root.required("span_id").asText());
+            assertThat(timeline.toString()).doesNotContain(TraceToolUpstream.RESULT_TEXT);
+        }
+    }
+
+    private static JsonNode spanByCategory(JsonNode timeline, String category) {
+        for (JsonNode span : timeline.required("spans")) {
+            if (category.equals(span.path("category").asText())) {
+                return span;
+            }
+        }
+        throw new AssertionError("Missing " + category + " span: " + timeline);
     }
 
     private void startServer(int spanBudget) throws Exception {
-        server = new WanakuServerManager(config);
+        server = new WanakuServerManager(
+                config.toBuilder().mcpIdFilterEnabled(true).build());
         server.enableConversationTracing();
         server.addEnvironmentVariable("WANAKU_TRACE_MAX_SPANS", Integer.toString(spanBudget));
         server.prepare();
