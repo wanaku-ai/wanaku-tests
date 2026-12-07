@@ -271,6 +271,19 @@ jobs:
             echo "OPA_CAPABLE=true" >> "$GITHUB_ENV"
           fi
 
+      - name: Verify authorized evaluator catalog filtering
+        run: |
+          # Older Wanaku refs lack the trusted namespace authorization extension.
+          if [ ! -f source/wanaku/filters/src/namespace_authorization.rs ]; then
+            echo "This Wanaku ref predates trusted namespace authorization."
+            exit 0
+          fi
+          cp source/wanaku/Cargo.lock fixtures/evaluator-scope/Cargo.lock
+          export CARGO_TARGET_DIR="$PWD/source/wanaku/target"
+          export ASSEMBLY_FILTER_WASM="$PWD/source/wanaku/actions/dist/assembly_filter_action.wasm"
+          test -s "$ASSEMBLY_FILTER_WASM"
+          cargo test --manifest-path fixtures/evaluator-scope/Cargo.toml
+
       - name: Install OPA 1.21.1
         if: env.OPA_CAPABLE == 'true'
         run: |
