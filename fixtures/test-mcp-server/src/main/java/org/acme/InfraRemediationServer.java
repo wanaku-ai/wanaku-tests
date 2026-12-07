@@ -29,6 +29,9 @@ public class InfraRemediationServer {
 
     @ResourceTemplate(uriTemplate = "logs://{server_id}/syslog")
     TextResourceContents syslog(String server_id) {
+        if ("unavailable".equals(server_id)) {
+            throw new IllegalStateException("Syslog unavailable for this server");
+        }
         return TextResourceContents.create(
                 "logs://" + server_id + "/syslog",
                 "ERROR: nginx process consuming 99% memory on " + server_id + "\n"
