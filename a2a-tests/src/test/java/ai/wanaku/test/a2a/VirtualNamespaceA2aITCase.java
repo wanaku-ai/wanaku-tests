@@ -130,16 +130,22 @@ class VirtualNamespaceA2aITCase extends A2aTestBase {
         JsonNode allowed = virtualRpc(east, "message/send", message("allowed-message"), allowedCorrelation);
         assertThat(allowed.has("error")).as(allowed.toString()).isFalse();
         assertTaskOwner(allowed.path("result"), east);
-        assertPolicyEvidence(allowedCorrelation, east, "allow", "allow-a2a-test-agents");
+        assertPolicyEvidence(allowedCorrelation, east, "SendMessage", "allow", "allow-a2a-test-agents", null);
         for (String owner : List.of(east, west)) {
             String correlation = "denied-" + owner;
             JsonNode denied = virtualRpc(owner, "message/send", message("denied-message"), correlation);
             assertThat(denied.at("/error/code").asInt()).isEqualTo(-32003);
             assertThat(denied.at("/error/data/reason_code").asText()).isEqualTo("action_policy_denied");
             assertThat(denied.has("result")).isFalse();
-            assertPolicyEvidence(correlation, owner, "block", "deny-a2a-test-message");
+            assertPolicyEvidence(correlation, owner, "SendMessage", "block", "deny-a2a-test-message", null);
         }
-        assertRequests(east, 1);
+        String taskCorrelation = "policy-get-" + agentName;
+        assertTaskOwner(
+                virtualRpc(east, "tasks/get", Map.of("id", "fixture-task"), taskCorrelation)
+                        .path("result"),
+                east);
+        assertPolicyEvidence(taskCorrelation, east, "GetTask", "allow", "allow-a2a-test-agents", "fixture-task");
+        assertRequests(east, 2);
         assertRequests(west, 0);
         assertRequests(outside, 0);
     }
@@ -208,7 +214,8 @@ class VirtualNamespaceA2aITCase extends A2aTestBase {
                 .isEqualTo(expected);
     }
 
-    private void assertPolicyEvidence(String correlation, String owner, String decision, String expectedRule) {
+    private void assertPolicyEvidence(
+            String correlation, String owner, String operation, String decision, String expectedRule, String taskId) {
         try (AuditClient audit = new AuditClient(getServerBaseUrl(), null)) {
             JsonNode events =
                     audit.listEvents(Map.of("correlation_id", correlation)).path("events");
@@ -217,11 +224,12 @@ class VirtualNamespaceA2aITCase extends A2aTestBase {
                 if (!"wanaku_action_policy".equals(event.path("filter").asText())) {
                     continue;
                 }
-                assertThat(event.path("operation").asText()).isEqualTo("SendMessage");
+                assertThat(event.path("operation").asText()).isEqualTo(operation);
                 assertThat(event.path("protocol").asText()).isEqualTo("a2a");
                 assertThat(event.path("target_type").asText()).isEqualTo("agent");
                 assertThat(event.path("target").asText()).isEqualTo(agentName);
                 assertThat(event.path("decision").asText()).isEqualTo(decision);
+                assertThat(event.path("attributes").path("task_id").textValue()).isEqualTo(taskId);
                 assertThat(event.path("attributes").path("virtual_namespace").asText())
                         .isEqualTo(group);
                 assertThat(event.path("attributes").path("concrete_namespace").asText())
