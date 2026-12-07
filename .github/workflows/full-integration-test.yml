@@ -208,6 +208,17 @@ jobs:
             mvn -B -DskipTests install -f source/wanaku-barn/pom.xml
           fi
 
+      - name: Test standalone Wanaku MCP listings (Rust)
+        working-directory: source/wanaku
+        run: |
+          # Use Wanaku's workspace lockfile and dev dependencies without changing its tracked files.
+          mkdir -p infra/tests
+          test_source=infra/tests/wanaku_tests_mcp_listing_pagination.rs
+          test ! -e "$test_source"
+          cp ../../rust-tests/mcp_listing_pagination.rs "$test_source"
+          trap 'rm -f "$test_source"' EXIT
+          cargo test --locked -p wanaku-infra --test wanaku_tests_mcp_listing_pagination
+
       - name: Build Wanaku Server (Rust)
         run: |
           cd source/wanaku
