@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Both namespace scopes must be evaluated without selecting a pending mixed-outcome policy. */
+/** Virtual requests evaluate action policy in both the owner and virtual namespaces. */
 @Timeout(120)
 class VirtualNamespacePolicyITCase extends GovernanceTestBase {
     private static final String OWNER = "virtual-policy-owner";
@@ -46,14 +46,7 @@ class VirtualNamespacePolicyITCase extends GovernanceTestBase {
 
         try (HttpClient http = HttpClient.newHttpClient();
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            HttpRequest definition = HttpRequest.newBuilder(URI.create(server.getBaseUrl() + "/api/v1/namespaces"))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(
-                            MAPPER.writeValueAsString(Map.of("name", VIRTUAL, "members", List.of(OWNER)))))
-                    .build();
-            HttpResponse<String> created = http.send(definition, HttpResponse.BodyHandlers.ofString());
-            assertThat(created.statusCode()).as(created.body()).isBetween(200, 299);
+            createVirtualNamespace(http);
 
             McpTestClient virtualClient = connect("virtual-ns/" + VIRTUAL);
             // Forward catalog discovery is asynchronous; wait for the prompt before invocation.
@@ -94,6 +87,84 @@ class VirtualNamespacePolicyITCase extends GovernanceTestBase {
             assertThat(after.promptGets()).isEqualTo(before.promptGets() + 1);
             assertThat(after.resourceReads()).isEqualTo(before.resourceReads());
         }
+    }
+
+    @Test
+    @DisplayName("Virtual tool denial takes precedence over the concrete denial and both scopes are audited")
+    void virtualDenialWinsAfterBothScopesMatch() throws Exception {
+        String ownerReason = "concrete_scope_denial";
+        String virtualReason = "virtual_scope_denial";
+        String qualifiedTool = OWNER + "/" + CAPTURE_TOOL;
+        ObjectNode ownerRule =
+                GovernancePolicies.denyToolInNamespace("deny-owner", CAPTURE_TOOL, OWNER, "Concrete tool is blocked.");
+        ownerRule.put("reason_code", ownerReason);
+        ObjectNode virtualRule = GovernancePolicies.denyToolInNamespace(
+                "deny-virtual", qualifiedTool, VIRTUAL, "Virtual tool is blocked.");
+        virtualRule.put("reason_code", virtualReason);
+        startGovernedServer(GovernancePolicies.policy(ownerRule, virtualRule), GovernancePolicies.enforce("allow"));
+        registerCaptureForward(OWNER);
+
+        try (HttpClient http = HttpClient.newHttpClient();
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            createVirtualNamespace(http);
+            McpTestClient virtualClient = connect("virtual-ns/" + VIRTUAL);
+            // Forward catalog discovery is asynchronous.
+            Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> virtualClient
+                    .when()
+                    .toolsList(page -> assertThat(page.tools()).anyMatch(tool -> qualifiedTool.equals(tool.name())))
+                    .thenAssertResults());
+
+            CaptureCounts before = captureCounts();
+            String correlation = "virtual-policy-two-denials";
+            JsonNode response = AuditRequests.send(
+                    http,
+                    server.getMcpBaseUrl(),
+                    "virtual-ns/" + VIRTUAL,
+                    AuditRequests.tool("virtual-two-denials", qualifiedTool, "blocked"),
+                    correlation);
+            assertThat(response.has("result")).isFalse();
+            assertThat(response.path("error").path("code").asInt()).isEqualTo(-32003);
+            assertThat(response.path("error").path("data").path("reason_code").asText())
+                    .isEqualTo(virtualReason);
+            assertThat(captureCounts()).isEqualTo(before);
+
+            var decisions = AuditRequests.eventsForRequest(audit, correlation).stream()
+                    .filter(event ->
+                            "wanaku_action_policy".equals(event.path("filter").asText()))
+                    .toList();
+            assertThat(decisions)
+                    .extracting(event -> event.path("namespace").asText())
+                    .containsExactlyInAnyOrder(OWNER, VIRTUAL);
+            for (JsonNode event : decisions) {
+                boolean virtual = VIRTUAL.equals(event.path("namespace").asText());
+                String expectedRule = virtual ? "deny-virtual" : "deny-owner";
+                String expectedReason = virtual ? virtualReason : ownerReason;
+                AuditRequests.assertMetadata(event, correlation, "decision", "tools/call");
+                assertThat(event.path("decision").asText()).isEqualTo("block");
+                assertThat(event.path("reason_code").asText()).isEqualTo(expectedReason);
+                JsonNode attributes = event.path("attributes");
+                assertThat(attributes.path("virtual_namespace").asText()).isEqualTo(VIRTUAL);
+                assertThat(attributes.path("concrete_namespace").asText()).isEqualTo(OWNER);
+                assertThat(AuditRequests.textValues(attributes.path("matched_rule_ids")))
+                        .containsExactly(expectedRule);
+                assertThat(attributes.path("matched_rules"))
+                        .isEqualTo(MAPPER.createArrayNode()
+                                .add(MAPPER.createObjectNode()
+                                        .put("rule_id", expectedRule)
+                                        .put("reason_code", expectedReason)));
+            }
+        }
+    }
+
+    private void createVirtualNamespace(HttpClient http) throws Exception {
+        HttpRequest definition = HttpRequest.newBuilder(URI.create(server.getBaseUrl() + "/api/v1/namespaces"))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        MAPPER.writeValueAsString(Map.of("name", VIRTUAL, "members", List.of(OWNER)))))
+                .build();
+        HttpResponse<String> created = http.send(definition, HttpResponse.BodyHandlers.ofString());
+        assertThat(created.statusCode()).as(created.body()).isBetween(200, 299);
     }
 
     private void assertBothRulesRecorded(AuditClient audit, String correlation, String operation) {

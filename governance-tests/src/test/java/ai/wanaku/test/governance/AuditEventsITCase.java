@@ -48,6 +48,25 @@ class AuditEventsITCase extends GovernanceTestBase {
             assertThat(allowed.path("target_type").asText()).isEqualTo("tool");
             assertThat(allowed.path("conversation_id").asText()).isEqualTo("conversation-225");
             assertThat(allowed.path("policy_revision").asText()).isNotEmpty();
+            assertThat(allowed.path("attributes").path("policy_decision").asText())
+                    .isEqualTo("no_match");
+
+            ObjectNode allow = GovernancePolicies.allowTool("allow-capture", CAPTURE_TOOL);
+            assertThat(policies.updatePolicy(MAPPER.readTree(GovernancePolicies.policy(allow)))
+                            .statusCode())
+                    .isEqualTo(200);
+            assertThat(AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, body, "explicit-allow-225")
+                            .has("result"))
+                    .isTrue();
+            JsonNode explicitAllow = AuditRequests.event(audit, "explicit-allow-225", "wanaku_action_policy");
+            JsonNode allowAttributes = explicitAllow.path("attributes");
+            assertThat(allowAttributes.path("matched_rules"))
+                    .isEqualTo(MAPPER.createArrayNode()
+                            .add(MAPPER.createObjectNode()
+                                    .put("rule_id", "allow-capture")
+                                    .put("reason_code", "action_policy_allowed")));
+            assertThat(allowAttributes.path("deny_rule_ids")).isEqualTo(MAPPER.createArrayNode());
+            assertThat(allowAttributes.path("deny_reason_codes")).isEqualTo(MAPPER.createArrayNode());
 
             ObjectNode first = GovernancePolicies.denyTool("a-deny", CAPTURE_TOOL, SAFE_REASON);
             first.put("reason_code", "audit_primary_denial");
@@ -69,6 +88,16 @@ class AuditEventsITCase extends GovernanceTestBase {
                     .containsExactlyInAnyOrder("a-deny", "z-deny");
             assertThat(AuditRequests.textValues(denied.path("attributes").path("deny_reason_codes")))
                     .containsExactlyInAnyOrder("audit_primary_denial", "audit_secondary_denial");
+            assertThat(denied.path("attributes").path("matched_rules"))
+                    .containsExactlyInAnyOrder(
+                            MAPPER.createObjectNode()
+                                    .put("rule_id", "a-deny")
+                                    .put("reason_code", "audit_primary_denial"),
+                            MAPPER.createObjectNode()
+                                    .put("rule_id", "z-deny")
+                                    .put("reason_code", "audit_secondary_denial"));
+            assertThat(AuditRequests.textValues(denied.path("attributes").path("deny_rule_ids")))
+                    .containsExactlyInAnyOrder("a-deny", "z-deny");
 
             ObjectNode malformed = AuditRequests.tool("malformed-jsonrpc", CAPTURE_TOOL, "private-malformed-payload");
             // Keep method/name routable; the governance adapter rejects scalar arguments.
@@ -82,7 +111,7 @@ class AuditEventsITCase extends GovernanceTestBase {
             AuditRequests.assertMetadata(rejected, "malformed-225", "decision", "tools/call");
             assertThat(rejected.path("decision").asText()).isEqualTo("reject_malformed");
             assertThat(rejected.path("reason_code").asText()).isEqualTo("invalid_action_request");
-            for (JsonNode event : List.of(allowed, denied, rejected)) {
+            for (JsonNode event : List.of(allowed, explicitAllow, denied, rejected)) {
                 assertThat(event.hasNonNull("payload")).isFalse();
                 assertThat(event.path("redaction").path("payload_captured").asBoolean())
                         .isFalse();
@@ -92,7 +121,7 @@ class AuditEventsITCase extends GovernanceTestBase {
                         .doesNotContain("synthetic-private-payload", "forged-actor", "forged-workload");
                 assertThat(audit.getEvent(event.path("event_id").asText())).isEqualTo(event);
             }
-            assertThat(captureCounts().toolCalls()).isEqualTo(1);
+            assertThat(captureCounts().toolCalls()).isEqualTo(2);
             assertThat(audit.schema().path("schema_version").asText()).isEqualTo("1.0");
         }
     }

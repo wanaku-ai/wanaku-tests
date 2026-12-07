@@ -78,6 +78,45 @@ class ActionPolicyPostureModeITCase extends GovernanceTestBase {
     }
 
     @Test
+    void enforceModeRejectsInvalidPolicyThenAppliesTheActivatedPolicy() throws Exception {
+        startGovernedServer(INVALID_STARTUP_POLICY, GovernancePolicies.enforce("allow"));
+        registerCaptureForward(NAMESPACE);
+        connect(NAMESPACE);
+        try (ActionPolicyClient policies = new ActionPolicyClient(server.getBaseUrl());
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null);
+                HttpClient http = HttpClient.newHttpClient()) {
+            assertThat(policies.getActiveRevision().statusCode()).isEqualTo(404);
+            String correlation = "posture-enforce-invalid";
+            JsonNode response = AuditRequests.send(
+                    http,
+                    server.getMcpBaseUrl(),
+                    NAMESPACE,
+                    AuditRequests.tool(correlation, CAPTURE_TOOL, "posture-mode-payload"),
+                    correlation);
+            assertThat(response.path("id").asText()).isEqualTo(correlation);
+            assertThat(response.path("error").path("code").asInt()).isEqualTo(-32003);
+            assertThat(response.path("error").path("data").path("reason_code").asText())
+                    .isEqualTo("action_policy_invalid");
+            assertThat(captureCounts().toolCalls()).isZero();
+
+            JsonNode event = AuditRequests.event(audit, correlation, "wanaku_action_policy");
+            AuditRequests.assertMetadata(event, correlation, "decision", "tools/call");
+            assertThat(event.path("namespace").asText()).isEqualTo(NAMESPACE);
+            assertThat(event.path("decision").asText()).isEqualTo("error");
+            assertThat(event.path("reason_code").asText()).isEqualTo("action_policy_invalid");
+            assertThat(event.hasNonNull("policy_revision")).isFalse();
+
+            activate(policies, GovernancePolicies.allowTool("allow-capture", CAPTURE_TOOL));
+            Decision recovered = sendAndExpectForwarded(http, "enforce-recovered", 1);
+            assertThat(AuditRequests.event(audit, recovered.correlation(), "wanaku_action_policy")
+                            .path("attributes")
+                            .path("policy_decision")
+                            .asText())
+                    .isEqualTo("explicit_allow");
+        }
+    }
+
+    @Test
     void disabledModeSkipsEvaluationAndForwardsEveryRequest() throws Exception {
         startGovernedServer(
                 INVALID_STARTUP_POLICY,
