@@ -113,7 +113,7 @@ public abstract class CamelCapabilityTestBase extends BaseIntegrationTest {
 
     private void registerForwardAndWait(String name, String address, String namespace) {
         ForwardsClient forwardsClient = new ForwardsClient(getServerBaseUrl(), null);
-        forwardsClient.add(name, address, namespace);
+        forwardsClient.add(name, address, namespace, true);
         registeredForwards.add(name);
         await("Forward " + name + " is available")
                 .atMost(config.getDefaultTimeout())
