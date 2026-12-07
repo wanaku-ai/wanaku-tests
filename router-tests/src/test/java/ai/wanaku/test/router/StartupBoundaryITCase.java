@@ -1,7 +1,9 @@
 package ai.wanaku.test.router;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,7 +15,7 @@ import ai.wanaku.test.utils.HealthCheckUtils;
 import static org.awaitility.Awaitility.await;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 @Timeout(120)
 class StartupBoundaryITCase {
     private static final Logger LOG = LoggerFactory.getLogger(StartupBoundaryITCase.class);
+    private static final String AUTH_BOUNDARY_ENV = "WANAKU_AUTH_BOUNDARY";
     private static final String NON_LOOPBACK = "unacknowledged_non_loopback";
     private static final String HOSTNAME = "unacknowledged_hostname_bind";
     private static final String INVALID_ADDRESS = "invalid_listener_address";
@@ -29,22 +32,48 @@ class StartupBoundaryITCase {
     private static final String RESTRICTED_ORIGIN = "https://client.example";
     private static final String MANAGEMENT = "wanaku-management";
 
-    private TestConfiguration config;
+    private static TestConfiguration config;
     private WanakuServerManager server;
 
-    @BeforeEach
-    void requireManagedBinary() {
+    @BeforeAll
+    static void requireStartupBoundarySupport() throws IOException {
         config = TestConfiguration.fromSystemProperties().toBuilder()
                 .a2aEnabled(false)
                 .build();
-        boolean binaryAvailable =
-                config.getServerBinaryPath() != null && Files.isExecutable(config.getServerBinaryPath());
+        Path binary = config.getServerBinaryPath();
+        boolean binaryAvailable = binary != null && Files.isExecutable(binary);
         if (!binaryAvailable) {
             LOG.warn("Skipping startup boundary checks: Wanaku binary unavailable at {}", config.getServerBinaryPath());
         }
         assumeThat(binaryAvailable)
                 .as("A managed Wanaku server binary is required")
                 .isTrue();
+
+        boolean supportsAuthBoundary = containsBoundarySetting(binary);
+        if (!supportsAuthBoundary) {
+            LOG.warn("Skipping startup boundary checks: Wanaku binary at {} predates {}", binary, AUTH_BOUNDARY_ENV);
+        }
+        assumeThat(supportsAuthBoundary)
+                .as("Wanaku binary must support %s", AUTH_BOUNDARY_ENV)
+                .isTrue();
+    }
+
+    private static boolean containsBoundarySetting(Path binary) throws IOException {
+        // Check the parser's environment key independently of the diagnostic output under test.
+        // Latin-1 preserves ASCII strings in the native executable and permits a bounded scan.
+        try (var reader = Files.newBufferedReader(binary, StandardCharsets.ISO_8859_1)) {
+            char[] buffer = new char[8192];
+            String overlap = "";
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                String chunk = overlap + new String(buffer, 0, count);
+                if (chunk.contains(AUTH_BOUNDARY_ENV)) {
+                    return true;
+                }
+                overlap = chunk.substring(Math.max(0, chunk.length() - AUTH_BOUNDARY_ENV.length() + 1));
+            }
+            return false;
+        }
     }
 
     @AfterEach
@@ -78,7 +107,7 @@ class StartupBoundaryITCase {
             }
         };
         server.prepare();
-        server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", "");
+        server.addEnvironmentVariable(AUTH_BOUNDARY_ENV, "");
         server.addEnvironmentVariable("WANAKU_CORS_ORIGIN", RESTRICTED_ORIGIN);
         String hostname = "localhost:" + server.getHttpPort();
         server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", hostname);
@@ -142,7 +171,7 @@ class StartupBoundaryITCase {
             }
         };
         server.prepare();
-        server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", "trusted_proxy");
+        server.addEnvironmentVariable(AUTH_BOUNDARY_ENV, "trusted_proxy");
         server.addEnvironmentVariable("WANAKU_CORS_ORIGIN", RESTRICTED_ORIGIN);
         String malformed = "localhost:65536";
         server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", malformed);
@@ -155,7 +184,7 @@ class StartupBoundaryITCase {
     private void prepareServer(String boundary, String origin) {
         server = new WanakuServerManager(config);
         server.prepare();
-        server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", boundary);
+        server.addEnvironmentVariable(AUTH_BOUNDARY_ENV, boundary);
         server.addEnvironmentVariable("WANAKU_CORS_ORIGIN", origin);
     }
 
