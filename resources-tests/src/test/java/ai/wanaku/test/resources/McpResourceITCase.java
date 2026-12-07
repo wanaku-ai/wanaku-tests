@@ -101,13 +101,25 @@ class McpResourceITCase extends ResourceTestBase {
     void shouldRejectResourceTemplateNearMiss() throws Exception {
         try (RawMcpClient client = new RawMcpClient(getServerMcpBaseUrl() + "/default/mcp")) {
             client.initialize();
+            var mapper = new ObjectMapper();
+            var matchingResponse = client.send(
+                    """
+                    {"jsonrpc":"2.0","id":"template-match","method":"resources/read",
+                     "params":{"uri":"logs://web-01/syslog"}}
+                    """);
+            assertThat(matchingResponse.statusCode()).isEqualTo(200);
+            var matchingEnvelope = mapper.readTree(matchingResponse.body());
+            assertThat(matchingEnvelope.path("id").asText()).isEqualTo("template-match");
+            assertThat(matchingEnvelope.has("error")).isFalse();
+            assertThat(matchingEnvelope.at("/result/contents/0/text").asText()).contains("web-01", "nginx");
+
             var response = client.send(
                     """
                     {"jsonrpc":"2.0","id":"template-miss","method":"resources/read",
                      "params":{"uri":"logs://web-01/syslog/extra"}}
                     """);
             assertThat(response.statusCode()).isEqualTo(200);
-            var envelope = new ObjectMapper().readTree(response.body());
+            var envelope = mapper.readTree(response.body());
             assertThat(envelope.path("id").asText()).isEqualTo("template-miss");
             assertThat(envelope.has("result")).isFalse();
             assertThat(envelope.at("/error/code").asInt()).isEqualTo(-32602);
