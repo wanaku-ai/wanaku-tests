@@ -77,41 +77,51 @@ class ConnectorStartupValidationITCase {
 
     static Stream<Arguments> invalidConfigurations() {
         return Stream.of(
-                Arguments.of("{region: east, tier: premium}", "instance cannot override a profile default"),
-                Arguments.of("{tier: submitted-invalid-choice}", "value must be an allowed choice"),
-                Arguments.of("{}", "value is required"),
-                Arguments.of("{undeclared: submitted-invalid-choice}", "contains an undeclared field"));
+                Arguments.of(
+                        "connector-default-override",
+                        "{region: east, tier: premium}",
+                        "instance cannot override a profile default"),
+                Arguments.of(
+                        "connector-invalid-choice",
+                        "{tier: submitted-invalid-choice}",
+                        "value must be an allowed choice"),
+                Arguments.of("connector-missing-required-value", "{}", "value is required"),
+                Arguments.of(
+                        "connector-undeclared-field",
+                        "{undeclared: submitted-invalid-choice}",
+                        "contains an undeclared field"));
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(name = "{0}")
     @MethodSource("invalidConfigurations")
-    void rejectsInvalidConfigurationBeforeStarting(String configuration, String diagnostic) throws Exception {
+    void rejectsInvalidConfigurationBeforeStarting(String scenario, String configuration, String diagnostic)
+            throws Exception {
         prepare(PROFILE.formatted(1, ADDRESS, configuration));
 
-        assertThat(rejectedStartupLog("invalid-connector-configuration"))
+        assertThat(rejectedStartupLog(scenario))
                 .contains("connector_instances[0]", diagnostic)
                 .doesNotContain("submitted-invalid-choice");
     }
 
     static Stream<Arguments> bindAddresses() {
         return Stream.of(
-                Arguments.of("127.0.0.1:8080", null),
-                Arguments.of("[::ffff:127.0.0.1]:8080", null),
-                Arguments.of("0.0.0.0:8080", "unacknowledged_non_loopback"),
-                Arguments.of("[::]:8080", "unacknowledged_non_loopback"),
-                Arguments.of("example.invalid:8080", "unacknowledged_hostname_bind"),
-                Arguments.of("127.0.0.1:65536", "invalid_listener_address"));
+                Arguments.of("bind-ipv4-loopback", "127.0.0.1:8080", null),
+                Arguments.of("bind-mapped-ipv4-loopback", "[::ffff:127.0.0.1]:8080", null),
+                Arguments.of("bind-ipv4-wildcard", "0.0.0.0:8080", "unacknowledged_non_loopback"),
+                Arguments.of("bind-ipv6-wildcard", "[::]:8080", "unacknowledged_non_loopback"),
+                Arguments.of("bind-hostname", "example.invalid:8080", "unacknowledged_hostname_bind"),
+                Arguments.of("bind-port-out-of-range", "127.0.0.1:65536", "invalid_listener_address"));
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(name = "{0}")
     @MethodSource("bindAddresses")
-    void reportsManagementBindDiagnostics(String address, String diagnostic) throws Exception {
+    void reportsManagementBindDiagnostics(String scenario, String address, String diagnostic) throws Exception {
         // Listener diagnostics precede connector validation, which stops startup before any socket is opened.
         prepare(PROFILE.formatted(2, ADDRESS, "{tier: premium}"));
         server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", address);
         server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", "");
 
-        String log = rejectedStartupLog("management-bind-validation");
+        String log = rejectedStartupLog(scenario);
         assertThat(log).contains("connector_instances[0]", UNKNOWN_VERSION);
         assertThat(log.lines())
                 .filteredOn(line ->
