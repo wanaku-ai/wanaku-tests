@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -112,14 +113,17 @@ class VirtualNamespaceMembershipITCase {
         createVirtual("other-virtual", List.of("member-b"));
         createVirtual("aggregate", List.of("member-a"));
 
-        for (String invalidMember : List.of("unknown-member", "other-virtual", "aggregate")) {
+        for (String invalidMember : List.of("unknown-member", "other-virtual", "aggregate", "member-b")) {
             HttpResponse<String> rejected = request(
                     "PUT",
                     NAMESPACES + "/aggregate",
                     Map.of("name", "aggregate", "members", List.of("member-b", invalidMember)));
             assertRejected(rejected);
             assertThat(mapper.readTree(rejected.body()).path("error").asText())
-                    .isEqualTo(expectedMembershipError("aggregate", invalidMember));
+                    .isEqualTo(
+                            "member-b".equals(invalidMember)
+                                    ? "duplicate namespace member: member-b"
+                                    : expectedMembershipError("aggregate", invalidMember));
             assertMembers("aggregate", "member-a");
         }
     }
@@ -216,6 +220,54 @@ class VirtualNamespaceMembershipITCase {
                                     Map.of("name", "other-virtual", "members", List.of("member-a")),
                                     Map.of("name", "rejected-aggregate", "members", List.of(invalidMember))))));
             assertInvalidDefinitionNotExposed(expectedMembershipError("rejected-aggregate", invalidMember), true);
+            server.stop();
+        }
+    }
+
+    @Test
+    @Timeout(240)
+    @DisplayName("Snapshots cannot assign persisted entries to virtual namespaces")
+    void shouldRejectVirtualOwnersInPersistedEntries() throws Exception {
+        Map<String, Map<String, Object>> entryFields = Map.of(
+                "tools",
+                        Map.of(
+                                "description",
+                                "probe",
+                                "uri",
+                                "http://localhost/mcp",
+                                "type",
+                                "mcp",
+                                "inputSchema",
+                                Map.of("type", "object")),
+                "resources", Map.of("location", "test://probe", "type", "mcp"),
+                "prompts", Map.of(),
+                "forwards", Map.of("address", "http://localhost/mcp"),
+                "agents", Map.of("address", "http://localhost/agent"));
+        for (var kind : entryFields.entrySet()) {
+            prepareServer(null);
+            var entry = new HashMap<>(kind.getValue());
+            entry.put("name", "probe");
+            entry.put("namespace", "aggregate");
+            Files.writeString(
+                    server.getPersistDirectory().resolve("registry.json"),
+                    mapper.writeValueAsString(Map.of(
+                            "namespaces",
+                            List.of(
+                                    Map.of("name", "member-a"),
+                                    Map.of("name", "aggregate", "members", List.of("member-a"))),
+                            kind.getKey(),
+                            List.of(entry))));
+
+            server.start("virtual-namespace-snapshot-owner-" + kind.getKey());
+            assertThat(Files.readString(server.getLogFile().toPath()))
+                    .as("snapshot rejection for %s", kind.getKey())
+                    .contains("virtual namespace aggregate cannot own entries");
+            HttpResponse<String> listed = request("GET", NAMESPACES, null);
+            assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+            assertThat(data(listed))
+                    .as("registry after rejecting snapshot with %s", kind.getKey())
+                    .extracting(namespace -> namespace.path("name").asText())
+                    .containsExactly("default");
             server.stop();
         }
     }

@@ -119,6 +119,20 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
         assertInventory(reader, "absent");
     }
 
+    @Test
+    void shouldKeepOriginalOwnerWhenAnotherForwardDiscoversTheSameNames() throws Exception {
+        String competingForward = "inventory-competitor";
+        forwardsClient.add(competingForward, address(previous), testNamespaceName);
+
+        JsonNode competitor = publishedForward(competingForward);
+        assertThat(competitor.path("statusMessage").asText())
+                .contains("tool " + PROBE_TOOL, "resource inventory-previous-0", "prompt inventory-previous-0");
+        assertPublishedInventory("previous", previous);
+
+        assertThat(forwardsClient.remove(competingForward)).isTrue();
+        assertPublishedInventory("previous", previous);
+    }
+
     private Future<?> pauseReplacement(boolean failDiscovery) throws Exception {
         replacement = startUpstream("replacement", discoveryStarted, finishDiscovery, failDiscovery);
         String replacementAddress = address(replacement);
@@ -135,15 +149,22 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
     }
 
     private void assertPublishedInventory(String generation, HttpServer upstream) throws Exception {
-        assertThat(forwardsClient.list().stream()
-                        .filter(forward -> FORWARD.equals(forward.path("name").asText())))
-                .singleElement()
-                .satisfies(forward -> {
-                    assertThat(forward.path("address").asText()).isEqualTo(address(upstream));
-                    assertThat(forward.path("available").asBoolean()).isTrue();
-                });
+        JsonNode forward = publishedForward(FORWARD);
+        assertThat(forward.path("address").asText()).isEqualTo(address(upstream));
         assertInventory(reader, generation);
         assertThat(callProbe(reader)).isEqualTo(generation);
+    }
+
+    private JsonNode publishedForward(String name) {
+        List<JsonNode> matches = forwardsClient.list().stream()
+                .filter(forward -> name.equals(forward.path("name").asText()))
+                .toList();
+        assertThat(matches).as("forward %s", name).hasSize(1);
+        JsonNode forward = matches.getFirst();
+        assertThat(forward.path("available").asBoolean())
+                .as("forward %s is available", name)
+                .isTrue();
+        return forward;
     }
 
     private void observePublication(Future<?> publication) throws Exception {
