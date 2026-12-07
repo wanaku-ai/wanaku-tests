@@ -29,6 +29,7 @@ public class WanakuServerManager extends ProcessManager {
     private Path persistDir;
 
     private boolean external;
+    private boolean conversationTracingEnabled;
 
     public WanakuServerManager(TestConfiguration config) {
         this.config = config;
@@ -44,6 +45,11 @@ public class WanakuServerManager extends ProcessManager {
         }
         manager.external = true;
         return manager;
+    }
+
+    /** Enables the conversation trace filters. Call before prepare. */
+    public void enableConversationTracing() {
+        conversationTracingEnabled = true;
     }
 
     public void prepare() {
@@ -246,6 +252,17 @@ public class WanakuServerManager extends ProcessManager {
             lines.add(3, "    filter_chains: [a2a_proxy]");
         }
 
+        if (conversationTracingEnabled) {
+            lines.addAll(
+                    lines.indexOf("      - filter: mcp"),
+                    List.of(
+                            "      - filter: wanaku_conversation_trace",
+                            "      - filter: access_log",
+                            "        fields: [status]",
+                            "        conditions:",
+                            "          status_classes: [4xx, 5xx]"));
+        }
+
         // wanaku_mcp_id extracts the JSON-RPC id from the request body once and stores it as mcp.id
         // metadata, which downstream filters (mcp_init, tool_call, ...) then read instead of
         // re-parsing the body. Servers that predate wanaku-ai/wanaku#1849 do not register this
@@ -282,15 +299,20 @@ public class WanakuServerManager extends ProcessManager {
                 "      - filter: wanaku_resource_list",
                 "      - filter: wanaku_resource_read",
                 "      - filter: wanaku_prompt_list",
-                "      - filter: wanaku_prompt_get",
-                "      - filter: static_response",
-                "        status: 200",
-                "        headers:",
-                "          - name: content-type",
-                "            value: application/json",
-                "        body: '{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,"
-                        + "\"message\":\"method not supported\"},\"id\":null}'",
-                ""));
+                "      - filter: wanaku_prompt_get"));
+        if (conversationTracingEnabled) {
+            lines.add("      - filter: wanaku_mcp_unsupported");
+        } else {
+            lines.addAll(List.of(
+                    "      - filter: static_response",
+                    "        status: 200",
+                    "        headers:",
+                    "          - name: content-type",
+                    "            value: application/json",
+                    "        body: '{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,"
+                            + "\"message\":\"method not supported\"},\"id\":null}'"));
+        }
+        lines.add("");
 
         if (config.isA2aEnabled()) {
             lines.add(a2aFilterChain());
