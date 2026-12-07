@@ -169,6 +169,11 @@ class EvaluatorReadinessITCase extends GovernanceTestBase {
             assertThat(llmStub.getCallCount()).isEqualTo(1);
 
             JsonNode metrics = audit.metrics();
+            JsonNode evaluator = metrics.path("evaluators").path(EVALUATOR);
+            assertThat(evaluator.at("/llm/calls_success").longValue()).isEqualTo(1);
+            assertThat(evaluator.at("/llm/calls_failure").isIntegralNumber()).isTrue();
+            assertThat(evaluator.at("/llm/calls_failure").longValue()).isZero();
+            assertThat(evaluator.at("/llm/duration/count").longValue()).isEqualTo(1);
             Map<String, Long> delta = new HashMap<>(governanceCounters(metrics));
             before.forEach((key, count) -> delta.merge(key, -count, Long::sum));
             delta.values().removeIf(count -> count == 0);
