@@ -263,11 +263,37 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
                 assertThat(event.path("filter").asText()).isEqualTo("wanaku_credentials");
                 assertThat(event.path("decision").asText()).isEqualTo(decision);
                 assertThat(event.path("target_type").asText()).isEqualTo("forward");
-                assertThat(event.path("attributes").path("binding_id").asText()).isEqualTo(BINDING);
+                assertCredentialAttributes(event, decision);
                 assertThat(event.toString())
                         .doesNotContain(SECRET, OTHER_SECRET, "env:" + SECRET_VARIABLE, "env:" + OTHER_SECRET_VARIABLE);
             }
         }
+    }
+
+    private void assertCredentialAttributes(JsonNode event, String decision) {
+        JsonNode attributes = event.path("attributes");
+        JsonNode revision = attributes.path("binding_revision");
+        assertThat(revision.isIntegralNumber()).isTrue();
+        assertThat(revision.asLong()).isPositive();
+
+        String outcome = attributes.path("outcome").asText();
+        boolean allowed = "allow".equals(decision);
+        if (allowed) {
+            assertThat(outcome).isIn("resolved", "cache_hit");
+        } else {
+            assertThat(outcome).isEqualTo("denied");
+        }
+        assertThat(event.path("reason_code").asText()).isEqualTo(allowed ? outcome : "restriction_violation");
+
+        ObjectNode expected = MAPPER.createObjectNode()
+                .put("binding_id", BINDING)
+                .put("mechanism", "bearer")
+                .put("purpose", "invocation")
+                .put("outcome", outcome)
+                .put("expiry_category", allowed ? "binding_ttl" : "not_cached");
+        expected.set("binding_revision", revision);
+        expected.putArray("resolver_types").add("env");
+        assertThat(attributes).isEqualTo(expected);
     }
 
     private void assertUpstreamAuthorization(String expected) throws Exception {

@@ -188,7 +188,19 @@ class EntryEnableDisableITCase extends RouterTestBase {
                         .toolsList(page -> {
                             assertThat(page.tools().stream().anyMatch(tool -> name.equals(tool.name())))
                                     .isEqualTo(visible);
-                            assertThat(page.tools()).anyMatch(tool -> "scaleDeployment".equals(tool.name()));
+                            assertThat(page.tools())
+                                    .filteredOn(tool -> "scaleDeployment".equals(tool.name()))
+                                    .singleElement()
+                                    .satisfies(tool -> {
+                                        assertThat(tool.description())
+                                                .isEqualTo("Scale a deployment to a given number of replicas");
+                                        assertThat(tool.inputSchema().getString("type"))
+                                                .isEqualTo("object");
+                                        assertThat(tool.inputSchema()
+                                                        .getJsonObject("properties")
+                                                        .fieldNames())
+                                                .containsExactlyInAnyOrder("target", "replicas");
+                                    });
                         })
                         .thenAssertResults();
             case "resources" ->
