@@ -161,11 +161,22 @@ jobs:
 
       - name: Build SDK
         run: |
+          set -o pipefail
+          sdk_maven=mvn
           if [ -x source/wanaku-sdk/mvnw ]; then
-            source/wanaku-sdk/mvnw -B -DskipTests install -f source/wanaku-sdk/pom.xml
-          else
-            mvn -B -DskipTests install -f source/wanaku-sdk/pom.xml
+            sdk_maven=source/wanaku-sdk/mvnw
           fi
+          sdk_log=$(mktemp)
+          trap 'rm -f "$sdk_log"' EXIT
+          for attempt in 1 2 3; do
+            if "$sdk_maven" -B -U -DskipTests install -f source/wanaku-sdk/pom.xml 2>&1 | tee "$sdk_log"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -q 'status code: 429' "$sdk_log"; then
+              exit 1
+            fi
+            sleep "$((30 * attempt))"
+          done
 
       - name: Build Wanaku Semantic Router
         run: |
