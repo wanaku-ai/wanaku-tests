@@ -215,6 +215,47 @@ class EvaluatorPostureModeITCase extends GovernanceTestBase {
         }
     }
 
+    @Test
+    void enforceReturnsOnlySelectedToolsVisibleInTheRequestNamespace() throws Exception {
+        Path assemblyFilter = baseConfig.getEvaluatorWasmPath().resolveSibling("assembly_filter_action.wasm");
+        assumeThat(Files.exists(assemblyFilter))
+                .as("The assembly-filter WASM is required")
+                .isTrue();
+        startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
+        registerCaptureForward(NAMESPACE);
+        connect(NAMESPACE);
+        registerEvaluator(EvaluatorConfigs.llm(EVALUATOR, "tools/list", NAMESPACE, "filter", assemblyFilter, null));
+        llmStub.respondWithContent("[\"" + CAPTURE_TOOL + "\",\"unknown-tool\"]");
+
+        try (HttpClient http = HttpClient.newHttpClient();
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            String requestId = "enforce-filtered-tools";
+            ObjectNode list = MAPPER.createObjectNode()
+                    .put("jsonrpc", "2.0")
+                    .put("id", requestId)
+                    .put("method", "tools/list");
+            list.putObject("params");
+            JsonNode response = AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, list, requestId);
+
+            assertThat(response.path("jsonrpc").asText()).isEqualTo("2.0");
+            assertThat(response.path("id").asText()).isEqualTo(requestId);
+            assertThat(response.path("result").path("tools")).singleElement().satisfies(tool -> {
+                assertThat(tool.path("name").asText()).isEqualTo(CAPTURE_TOOL);
+                assertThat(tool.path("inputSchema").path("properties").has("payload"))
+                        .isTrue();
+            });
+            assertThat(llmStub.getCallCount()).isEqualTo(1);
+            assertThat(llmStub.getLastPrompt())
+                    .containsPattern("(?s)## Request: tools/list.*## Available Tools")
+                    .contains("- " + CAPTURE_TOOL + ": Records the invocation and echoes the payload")
+                    .doesNotContain("## Conversation Context", "Arguments:");
+            JsonNode attributes =
+                    AuditRequests.event(audit, requestId, "wanaku_evaluator").path("attributes");
+            assertThat(attributes.path("evaluation_status").asText()).isEqualTo("evaluated");
+            assertThat(attributes.path("effective_action").asText()).isEqualTo("filter_tools");
+        }
+    }
+
     private void registerEvaluator(ObjectNode config) {
         var registered = new EvaluatorClient(server.getBaseUrl(), null).updateEvaluators(config.toString());
         assertThat(registered.statusCode())

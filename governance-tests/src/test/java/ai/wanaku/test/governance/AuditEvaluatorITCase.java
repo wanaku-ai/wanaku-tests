@@ -60,6 +60,22 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
             assertThat(firstRevision).isNotEmpty();
             assertAdministrative(audit, "eval-update-225", "evaluator.update", "/api/v1/evaluators");
 
+            ObjectNode invalid = evaluatorConfig();
+            ((ObjectNode) invalid.path("evaluators").path(0).path("engine"))
+                    .put("connection", "unregistered-audit-connection");
+            var rejected = sendManagementRequest(http, "/api/v1/evaluators", "PUT", invalid, "eval-invalid-225");
+            assertThat(rejected.statusCode()).isEqualTo(422);
+            assertThat(rejected.body())
+                    .contains("evaluator '" + EVALUATOR + "': unknown llm connection 'unregistered-audit-connection'");
+            assertAdministrative(audit, "eval-invalid-225", "evaluator.update", "/api/v1/evaluators", 422);
+
+            String missingRevisionPath = "/api/v1/evaluators/revisions/999999/activate";
+            var missing = sendManagementRequest(
+                    http, missingRevisionPath, "POST", MAPPER.createObjectNode(), "eval-missing-revision-225");
+            assertThat(missing.statusCode()).isEqualTo(404);
+            assertAdministrative(
+                    audit, "eval-missing-revision-225", "evaluator.revision.activate", missingRevisionPath, 404);
+
             llmStub.respondOnceWithContent("{}");
             JsonNode passed = AuditRequests.send(
                     http,
@@ -193,6 +209,15 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
 
     private JsonNode manage(HttpClient http, String path, String method, JsonNode body, String correlation)
             throws Exception {
+        HttpResponse<String> response = sendManagementRequest(http, path, method, body, correlation);
+        assertThat(response.statusCode())
+                .as("Evaluator management: %s", response.body())
+                .isEqualTo(200);
+        return MAPPER.readTree(response.body()).path("data");
+    }
+
+    private HttpResponse<String> sendManagementRequest(
+            HttpClient http, String path, String method, JsonNode body, String correlation) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(server.getBaseUrl() + path))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
@@ -200,24 +225,27 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
                 .header("x-actor", "forged-admin")
                 .method(method, HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode())
-                .as("Evaluator management: %s", response.body())
-                .isEqualTo(200);
-        return MAPPER.readTree(response.body()).path("data");
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private static void assertAdministrative(AuditClient audit, String correlation, String operation, String path) {
+        assertAdministrative(audit, correlation, operation, path, 200);
+    }
+
+    private static void assertAdministrative(
+            AuditClient audit, String correlation, String operation, String path, int status) {
         JsonNode page = audit.listEvents(Map.of("correlation_id", correlation));
         assertThat(page.path("events")).hasSize(1);
         JsonNode event = page.path("events").get(0);
         AuditRequests.assertMetadata(event, correlation, "administrative", operation);
-        assertThat(event.path("decision").asText()).isEqualTo("allow");
-        assertThat(event.path("reason_code").asText()).isEqualTo("configuration_changed");
+        assertThat(event.path("correlation_id").asText()).isEqualTo(correlation);
+        assertThat(event.path("decision").asText()).isEqualTo(status == 200 ? "allow" : "error");
+        assertThat(event.path("reason_code").asText())
+                .isEqualTo(status == 200 ? "configuration_changed" : "configuration_change_failed");
         assertThat(event.path("protocol").asText()).isEqualTo("http");
         assertThat(event.path("target_type").asText()).isEqualTo("evaluator_configuration");
         assertThat(event.path("target").asText()).isEqualTo(path);
-        assertThat(event.path("response_status").asInt()).isEqualTo(200);
+        assertThat(event.path("response_status").asInt()).isEqualTo(status);
         assertThat(event.hasNonNull("actor")).isFalse();
         assertThat(event.hasNonNull("workload")).isFalse();
         assertThat(event.hasNonNull("payload")).isFalse();
