@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Timeout(120)
@@ -160,8 +162,13 @@ class AuditExecutionITCase extends GovernanceTestBase {
         }
     }
 
-    @Test
-    void rejectsUnknownResourceWithoutRetainingItsUri() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+        "resources/read, uri, capture://resource/" + PRIVATE_VALUE + "?token=" + PRIVATE_VALUE,
+        "prompts/get, name, " + PRIVATE_VALUE
+    })
+    void rejectsUnknownTargetWithoutRetainingItsRequestValue(String operation, String parameter, String value)
+            throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         try (HttpClient http = HttpClient.newHttpClient();
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
@@ -169,16 +176,16 @@ class AuditExecutionITCase extends GovernanceTestBase {
             connect(NAMESPACE);
             ObjectNode body = MAPPER.createObjectNode()
                     .put("jsonrpc", "2.0")
-                    .put("id", "missing-resource")
-                    .put("method", "resources/read");
-            body.putObject("params").put("uri", "capture://resource/" + PRIVATE_VALUE + "?token=" + PRIVATE_VALUE);
-            JsonNode response = AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, body, "unknown-resource");
+                    .put("id", "missing-target")
+                    .put("method", operation);
+            body.putObject("params").put(parameter, value);
+            JsonNode response = AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, body, "unknown-target");
             assertThat(response.path("error").path("data").path("kind").asText())
                     .isEqualTo("not_found");
 
-            JsonNode route = onlyRejectedRoute(audit, "unknown-resource");
+            JsonNode route = onlyRejectedRoute(audit, "unknown-target");
             String executionId = route.path("correlation_id").asText();
-            assertThat(route.path("operation").asText()).isEqualTo("resources/read");
+            assertThat(route.path("operation").asText()).isEqualTo(operation);
             assertThat(route.path("attributes").path("destination_kind").asText())
                     .isEqualTo("unresolved");
             assertThat(route.path("attributes").path("error_category").asText()).isEqualTo("target_not_found");
@@ -188,7 +195,9 @@ class AuditExecutionITCase extends GovernanceTestBase {
                     audit.listEvents(Map.of("correlation_id", executionId)).path("events");
             assertThat(timeline.get(0)).isEqualTo(route);
             assertThat(timeline.toString()).doesNotContain(PRIVATE_VALUE);
-            assertThat(captureCounts().resourceReads()).isZero();
+            var counts = captureCounts();
+            assertThat(counts.resourceReads()).isZero();
+            assertThat(counts.promptGets()).isZero();
         }
     }
 
