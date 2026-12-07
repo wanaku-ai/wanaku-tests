@@ -12,7 +12,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
-import java.util.stream.StreamSupport;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.client.ForwardsClient.ForwardExistsException;
 import ai.wanaku.test.client.ForwardsClient.ForwardsClientException;
@@ -217,19 +216,7 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
     }
 
     private static List<String> readInventory(RawMcpClient reader, String kind) throws Exception {
-        var response = reader.send(
-                """
-                    {"jsonrpc":"2.0","id":"inventory","method":"%s/list"}
-                    """
-                        .formatted(kind));
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode entries = MAPPER.readTree(response.body()).path("result").path(kind);
-        assertThat(entries.isArray()).as("%s list response", kind).isTrue();
-        return StreamSupport.stream(entries.spliterator(), false)
-                .map(entry -> entry.path("name").asText())
-                .filter(name -> name.startsWith("inventory-"))
-                .sorted()
-                .toList();
+        return ForwardInventoryAssertions.readInventory(reader, kind + "/list", kind, "inventory-");
     }
 
     private static String callProbe(RawMcpClient reader) throws Exception {
