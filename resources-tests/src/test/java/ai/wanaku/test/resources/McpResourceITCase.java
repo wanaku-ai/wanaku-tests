@@ -3,6 +3,8 @@ package ai.wanaku.test.resources;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.quarkus.test.junit.QuarkusTest;
+import ai.wanaku.test.client.RawMcpClient;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -92,5 +94,24 @@ class McpResourceITCase extends ResourceTestBase {
                 })
                 .send()
                 .thenAssertResults();
+    }
+
+    @Test
+    @DisplayName("Resource template lookup rejects a URI with text after its literal suffix")
+    void shouldRejectResourceTemplateNearMiss() throws Exception {
+        try (RawMcpClient client = new RawMcpClient(getServerMcpBaseUrl() + "/default/mcp")) {
+            client.initialize();
+            var response = client.send(
+                    """
+                    {"jsonrpc":"2.0","id":"template-miss","method":"resources/read",
+                     "params":{"uri":"logs://web-01/syslog/extra"}}
+                    """);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var envelope = new ObjectMapper().readTree(response.body());
+            assertThat(envelope.path("id").asText()).isEqualTo("template-miss");
+            assertThat(envelope.has("result")).isFalse();
+            assertThat(envelope.at("/error/code").asInt()).isEqualTo(-32602);
+            assertThat(envelope.at("/error/data/kind").asText()).isEqualTo("not_found");
+        }
     }
 }
