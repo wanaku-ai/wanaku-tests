@@ -199,7 +199,7 @@ class EntryEnableDisableITCase extends RouterTestBase {
                                         assertThat(tool.inputSchema()
                                                         .getJsonObject("properties")
                                                         .fieldNames())
-                                                .containsExactlyInAnyOrder("target", "replicas");
+                                                .containsExactlyInAnyOrder("target", "replicas", "x-request-id");
                                     });
                         })
                         .thenAssertResults();

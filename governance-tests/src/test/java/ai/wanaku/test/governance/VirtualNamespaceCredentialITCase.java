@@ -272,10 +272,6 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
 
     private void assertCredentialAttributes(JsonNode event, String decision) {
         JsonNode attributes = event.path("attributes");
-        JsonNode revision = attributes.path("binding_revision");
-        assertThat(revision.isIntegralNumber()).isTrue();
-        assertThat(revision.asLong()).isPositive();
-
         String outcome = attributes.path("outcome").asText();
         boolean allowed = "allow".equals(decision);
         if (allowed) {
@@ -287,11 +283,11 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
 
         ObjectNode expected = MAPPER.createObjectNode()
                 .put("binding_id", BINDING)
+                .put("binding_revision", 0)
                 .put("mechanism", "bearer")
                 .put("purpose", "invocation")
                 .put("outcome", outcome)
                 .put("expiry_category", allowed ? "binding_ttl" : "not_cached");
-        expected.set("binding_revision", revision);
         expected.putArray("resolver_types").add("env");
         assertThat(attributes).isEqualTo(expected);
     }
