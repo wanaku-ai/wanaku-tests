@@ -112,19 +112,40 @@ class McpRequestParsingITCase extends GovernanceTestBase {
                     }
                 }
             }
-            assertSuccess(
+            JsonNode resource = assertSuccess(
                     client.send(request("resources/read", 74, "{\"uri\":\"" + CAPTURE_RESOURCE_URI + "\"}")),
                     MAPPER.valueToTree(74));
-            assertSuccess(
+            assertThat(resource.path("contents").size()).isEqualTo(1);
+            assertThat(resource.at("/contents/0/uri").asText()).isEqualTo(CAPTURE_RESOURCE_URI);
+            assertThat(resource.at("/contents/0/text").asText()).isEqualTo("capture resource read (count=1)");
+
+            JsonNode prompt = assertSuccess(
                     client.send(request(
                             "prompts/get",
                             "prompt-ok",
                             "{\"name\":\"capture_prompt\",\"arguments\":{\"topic\":\"valid\"}}")),
                     MAPPER.valueToTree("prompt-ok"));
+            assertThat(prompt.path("messages").size()).isEqualTo(1);
+            assertThat(prompt.at("/messages/0/role").asText()).isEqualTo("user");
+            assertThat(prompt.at("/messages/0/content/text").asText())
+                    .startsWith("capture_prompt invoked (count=1) topic=valid");
             assertSuccess(
                     client.send(request("tools/call", 75, "{\"name\":\"capture_typed_tool\"}")),
                     MAPPER.valueToTree(75));
             assertThat(captureCounts()).isEqualTo(new CaptureCounts(1, 1, 1));
+        }
+    }
+
+    @Test
+    @DisplayName("Unknown prompt returns a lookup error without invoking the upstream")
+    void rejectsUnknownPrompt() throws Exception {
+        try (RawMcpClient client = initializedClient()) {
+            JsonNode error = assertError(
+                    client.send(request("prompts/get", "missing-prompt", "{\"name\":\"unknown-capture-prompt\"}")),
+                    MAPPER.valueToTree("missing-prompt"),
+                    -32602);
+            assertThat(error.at("/data/kind").asText()).isEqualTo("not_found");
+            assertNoExecution();
         }
     }
 
