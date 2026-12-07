@@ -165,9 +165,9 @@ class AuditExecutionITCase extends GovernanceTestBase {
     @ParameterizedTest
     @CsvSource({
         "resources/read, uri, capture://resource/" + PRIVATE_VALUE + "?token=" + PRIVATE_VALUE,
-        "prompts/get, name, " + PRIVATE_VALUE
+        "prompts/get, name, unknown-prompt"
     })
-    void rejectsUnknownTargetWithoutRetainingItsRequestValue(String operation, String parameter, String value)
+    void rejectsUnknownTargetWithoutAuditingPrivateValues(String operation, String parameter, String value)
             throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         try (HttpClient http = HttpClient.newHttpClient();
@@ -178,7 +178,10 @@ class AuditExecutionITCase extends GovernanceTestBase {
                     .put("jsonrpc", "2.0")
                     .put("id", "missing-target")
                     .put("method", operation);
-            body.putObject("params").put(parameter, value);
+            ObjectNode params = body.putObject("params").put(parameter, value);
+            if ("prompts/get".equals(operation)) {
+                params.putObject("arguments").put("topic", PRIVATE_VALUE);
+            }
             JsonNode response = AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, body, "unknown-target");
             assertThat(response.path("error").path("data").path("kind").asText())
                     .isEqualTo("not_found");
@@ -189,7 +192,11 @@ class AuditExecutionITCase extends GovernanceTestBase {
             assertThat(route.path("attributes").path("destination_kind").asText())
                     .isEqualTo("unresolved");
             assertThat(route.path("attributes").path("error_category").asText()).isEqualTo("target_not_found");
-            assertThat(route.hasNonNull("target")).isFalse();
+            if ("prompts/get".equals(operation)) {
+                assertThat(route.path("target").asText()).isEqualTo(value);
+            } else {
+                assertThat(route.hasNonNull("target")).isFalse();
+            }
             assertThat(route.hasNonNull("upstream_id")).isFalse();
             JsonNode timeline =
                     audit.listEvents(Map.of("correlation_id", executionId)).path("events");
