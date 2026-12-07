@@ -1,11 +1,14 @@
 package ai.wanaku.test.governance;
 
+import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.client.McpTestClient;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -137,6 +140,50 @@ class AuditStorageITCase extends GovernanceTestBase {
         server.start(getClass().getSimpleName());
         try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
             assertThat(audit.getEvent(eventId)).isEqualTo(persistedEvent);
+        }
+    }
+
+    @Test
+    void reloadsEveryDecisionFromConcurrentRequests() throws Exception {
+        startAuditServer("{}", true, "storage-deny");
+        connect(NAMESPACE);
+        List<String> correlations = List.of("parallel-first", "parallel-second", "parallel-third");
+        List<JsonNode> decisions = new ArrayList<>();
+        try (HttpClient http = HttpClient.newHttpClient();
+                var executor = Executors.newFixedThreadPool(correlations.size());
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            List<Callable<JsonNode>> requests = new ArrayList<>();
+            for (String correlation : correlations) {
+                requests.add(() -> AuditRequests.send(
+                        http,
+                        server.getMcpBaseUrl(),
+                        NAMESPACE,
+                        AuditRequests.tool(correlation, CAPTURE_TOOL, "blocked"),
+                        correlation));
+            }
+            for (var response : executor.invokeAll(requests)) {
+                assertThat(response.get().path("error").path("code").asInt()).isEqualTo(-32003);
+            }
+            for (String correlation : correlations) {
+                decisions.add(decision(audit, correlation));
+            }
+        }
+        List<String> eventIds =
+                decisions.stream().map(event -> event.path("event_id").asText()).toList();
+        assertThat(eventIds).doesNotHaveDuplicates().allSatisfy(id -> assertThat(id)
+                .isNotBlank());
+
+        Path snapshot = server.getPersistDir().resolve("audit-events.json");
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(snapshot).exists();
+            assertThat(Files.readString(snapshot)).contains(eventIds.toArray(String[]::new));
+        });
+        server.stopPreservingState();
+        server.start(getClass().getSimpleName());
+        try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            for (int index = 0; index < decisions.size(); index++) {
+                assertThat(audit.getEvent(eventIds.get(index))).isEqualTo(decisions.get(index));
+            }
         }
     }
 
