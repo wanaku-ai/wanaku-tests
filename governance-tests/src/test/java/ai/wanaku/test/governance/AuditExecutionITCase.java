@@ -126,6 +126,41 @@ class AuditExecutionITCase extends GovernanceTestBase {
     }
 
     @Test
+    void rejectsInvalidForwardedArgumentsBeforeDispatch() throws Exception {
+        startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
+        try (HttpClient http = HttpClient.newHttpClient();
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            registerCaptureForward(NAMESPACE);
+            connect(NAMESPACE);
+
+            ObjectNode body = AuditRequests.tool("invalid-payload", CAPTURE_TOOL, PRIVATE_VALUE);
+            body.withObject("/params/arguments").putObject("payload").put("private", PRIVATE_VALUE);
+            JsonNode rejected =
+                    AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, body, "invalid-payload-request");
+            assertThat(rejected.has("result")).isFalse();
+            assertThat(rejected.path("error").path("code").asInt()).isEqualTo(-32602);
+            assertThat(rejected.path("error").path("message").asText()).contains("registered input schema");
+            assertThat(rejected.toString()).doesNotContain(PRIVATE_VALUE);
+            assertThat(captureCounts().toolCalls()).isZero();
+
+            JsonNode route = onlyRejectedRoute(audit, "invalid-payload-request");
+            assertThat(route.path("target").asText()).isEqualTo(CAPTURE_TOOL);
+            assertThat(route.path("upstream_id").asText()).isEqualTo("capture-fwd-" + NAMESPACE);
+            assertThat(route.path("attributes").path("destination_kind").asText())
+                    .isEqualTo("mcp_forward");
+            assertThat(route.path("attributes").path("error_category").asText()).isEqualTo("invalid_arguments");
+            assertThat(route.toString()).doesNotContain(PRIVATE_VALUE, captureServer.getMcpUrl());
+
+            ObjectNode valid = AuditRequests.tool("valid-payload", CAPTURE_TOOL, "recovery");
+            JsonNode recovered =
+                    AuditRequests.send(http, server.getMcpBaseUrl(), NAMESPACE, valid, "valid-payload-request");
+            assertThat(recovered.has("error")).isFalse();
+            assertThat(recovered.at("/result/content/0/text").asText()).contains("payload=recovery");
+            assertThat(captureCounts().toolCalls()).isEqualTo(1);
+        }
+    }
+
+    @Test
     void rejectsUnknownResourceWithoutRetainingItsUri() throws Exception {
         startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
         try (HttpClient http = HttpClient.newHttpClient();
@@ -141,27 +176,32 @@ class AuditExecutionITCase extends GovernanceTestBase {
             assertThat(response.path("error").path("data").path("kind").asText())
                     .isEqualTo("not_found");
 
-            JsonNode routes = audit.listEvents(Map.of("namespace", NAMESPACE, "category", "routing"))
-                    .path("events");
-            assertThat(routes).hasSize(1);
-            JsonNode route = routes.get(0);
+            JsonNode route = onlyRejectedRoute(audit, "unknown-resource");
             String executionId = route.path("correlation_id").asText();
-            assertExecutionIdentity(route, executionId, "unknown-resource");
             assertThat(route.path("operation").asText()).isEqualTo("resources/read");
-            assertThat(route.path("decision").asText()).isEqualTo("error");
-            assertThat(route.path("reason_code").asText()).isEqualTo("routing_rejected");
             assertThat(route.path("attributes").path("destination_kind").asText())
                     .isEqualTo("unresolved");
             assertThat(route.path("attributes").path("error_category").asText()).isEqualTo("target_not_found");
             assertThat(route.hasNonNull("target")).isFalse();
             assertThat(route.hasNonNull("upstream_id")).isFalse();
-            assertThat(route.hasNonNull("payload")).isFalse();
             JsonNode timeline =
                     audit.listEvents(Map.of("correlation_id", executionId)).path("events");
             assertThat(timeline.get(0)).isEqualTo(route);
             assertThat(timeline.toString()).doesNotContain(PRIVATE_VALUE);
             assertThat(captureCounts().resourceReads()).isZero();
         }
+    }
+
+    private static JsonNode onlyRejectedRoute(AuditClient audit, String inboundId) {
+        JsonNode routes = audit.listEvents(Map.of("namespace", NAMESPACE, "category", "routing"))
+                .path("events");
+        assertThat(routes).hasSize(1);
+        JsonNode route = routes.get(0);
+        assertExecutionIdentity(route, route.path("correlation_id").asText(), inboundId);
+        assertThat(route.path("decision").asText()).isEqualTo("error");
+        assertThat(route.path("reason_code").asText()).isEqualTo("routing_rejected");
+        assertThat(route.hasNonNull("payload")).isFalse();
+        return route;
     }
 
     private static void assertExecutionIdentity(JsonNode event, String executionId, String inboundId) {
