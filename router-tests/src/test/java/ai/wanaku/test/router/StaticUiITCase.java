@@ -31,6 +31,15 @@ class StaticUiITCase {
 
     @BeforeAll
     static void startServer(@TempDir Path uiRoot) throws Exception {
+        boolean externalServerConfigured = System.getProperty("wanaku.test.external.mgmt.port") != null
+                && System.getProperty("wanaku.test.external.mcp.port") != null;
+        if (externalServerConfigured) {
+            LOG.warn("Skipping static UI tests in external-server mode. The tests require a managed UI directory.");
+        }
+        assumeThat(externalServerConfigured)
+                .as("Static UI tests require a managed server to set the UI directory")
+                .isFalse();
+
         TestConfiguration config = TestConfiguration.fromSystemProperties();
         Path binary = config.getServerBinaryPath();
         boolean binaryAvailable = binary != null && Files.isRegularFile(binary);
