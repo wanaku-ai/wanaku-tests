@@ -84,6 +84,7 @@ class A2aRequestValidationITCase extends A2aTestBase {
         assertThat(json(counts).path("requests").asInt(-1)).isZero();
     }
 
+    @Test
     void shouldForwardMessageWithStreamingExplicitlyDisabled() throws Exception {
         registerAgent("default", startAgent("non-streaming-agent"));
         JsonNode response = rpc(
