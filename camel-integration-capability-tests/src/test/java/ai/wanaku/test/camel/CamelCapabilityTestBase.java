@@ -18,6 +18,8 @@ import ai.wanaku.test.client.SessionIdProxy;
 import ai.wanaku.test.fixtures.TestFixtures;
 import ai.wanaku.test.managers.CamelCapabilityManager;
 
+import static org.awaitility.Awaitility.await;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInfo;
@@ -25,11 +27,11 @@ import org.junit.jupiter.api.TestInfo;
 public abstract class CamelCapabilityTestBase extends BaseIntegrationTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(CamelCapabilityTestBase.class);
-    private static final int MAX_REGISTER_RETRIES = 2;
 
     private static final Path FIXTURES_TARGET_DIR = Path.of("target", "test-fixtures");
 
     protected final List<CamelCapabilityManager> camelManagers = new ArrayList<>();
+    private final List<String> registeredForwards = new ArrayList<>();
     private String currentNamespace = "default";
 
     @BeforeEach
@@ -40,12 +42,15 @@ public abstract class CamelCapabilityTestBase extends BaseIntegrationTest {
     @AfterEach
     void teardownCamelInfrastructure() {
         ForwardsClient forwardsClient = new ForwardsClient(getServerBaseUrl(), null);
-        for (CamelCapabilityManager manager : camelManagers) {
+        for (String name : registeredForwards) {
             try {
-                forwardsClient.remove(manager.getName());
+                forwardsClient.remove(name);
             } catch (Exception e) {
-                LOG.warn("Failed to remove forward {}: {}", manager.getName(), e.getMessage());
+                LOG.warn("Failed to remove forward {}: {}", name, e.getMessage());
             }
+        }
+        registeredForwards.clear();
+        for (CamelCapabilityManager manager : camelManagers) {
             try {
                 manager.stop();
             } catch (Exception e) {
@@ -62,18 +67,18 @@ public abstract class CamelCapabilityTestBase extends BaseIntegrationTest {
         String externalCicUrl = System.getProperty("wanaku.test.external.cic.url");
         if (externalCicUrl != null) {
             LOG.info("Using external CIC at {}", externalCicUrl);
-            registerForwardWithRetry(serviceName, externalCicUrl, namespace);
+            registerForwardAndWait(serviceName, externalCicUrl, namespace);
             reconnectMcpClient(namespace);
             return null;
         }
 
         Path fixtureDir = TestFixtures.load(fixtureName, FIXTURES_TARGET_DIR);
         CamelCapabilityManager manager = getManager(serviceName, fixtureDir);
+        camelManagers.add(manager);
 
-        registerForwardWithRetry(serviceName, manager.getMcpUrl(), namespace);
+        registerForwardAndWait(serviceName, manager.getMcpUrl(), namespace);
         reconnectMcpClient(namespace);
 
-        camelManagers.add(manager);
         return manager;
     }
 
@@ -100,29 +105,21 @@ public abstract class CamelCapabilityTestBase extends BaseIntegrationTest {
 
         ForwardsClient forwardsClient = new ForwardsClient(getServerBaseUrl(), null);
         forwardsClient.remove(serviceName);
+        registeredForwards.remove(serviceName);
         LOG.info("Stopped CIC '{}' and removed forward", serviceName);
 
         reconnectMcpClient(currentNamespace);
     }
 
-    private void registerForwardWithRetry(String name, String address, String namespace) {
+    private void registerForwardAndWait(String name, String address, String namespace) {
         ForwardsClient forwardsClient = new ForwardsClient(getServerBaseUrl(), null);
-        for (int attempt = 1; attempt <= MAX_REGISTER_RETRIES; attempt++) {
-            // Each test method starts a new CIC under the same service name, so replace the earlier forward.
-            forwardsClient.add(name, address, namespace, true);
-            if (!routerClient.listTools().isEmpty()) {
-                LOG.info("Forward '{}' registered, tools discovered (attempt {})", name, attempt);
-                return;
-            }
-            LOG.debug("No tools discovered on attempt {}, retrying...", attempt);
-            try {
-                Thread.sleep(2000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        LOG.info("Forward '{}' registered after retries", name);
+        forwardsClient.add(name, address, namespace);
+        registeredForwards.add(name);
+        await("Forward " + name + " is available")
+                .atMost(config.getDefaultTimeout())
+                .until(() -> forwardsClient.list().stream()
+                        .anyMatch(forward -> name.equals(forward.path("name").asText())
+                                && forward.path("available").asBoolean()));
     }
 
     private void reconnectMcpClient(String namespace) {
