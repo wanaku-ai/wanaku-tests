@@ -5,8 +5,10 @@ import java.nio.file.Files;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ai.wanaku.test.WanakuTestConstants;
 import ai.wanaku.test.config.TestConfiguration;
 import ai.wanaku.test.managers.WanakuServerManager;
+import ai.wanaku.test.utils.HealthCheckUtils;
 
 import static org.awaitility.Awaitility.await;
 
@@ -64,14 +66,27 @@ class StartupBoundaryITCase {
 
     @Test
     void loopbackAddressIsQuietButHostnameExposureIsUnknown() throws IOException {
-        prepareServer("", RESTRICTED_ORIGIN);
-        // Keep readiness independent of the hostname listener's IPv4/IPv6 resolution.
-        server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", "127.0.0.1:" + server.getHttpPort());
-        String hostname = "localhost:" + server.getMcpPort();
-        Files.writeString(server.getPipelineConfigFile(), staticPipeline(hostname, RESTRICTED_ORIGIN));
+        server = new WanakuServerManager(config) {
+            @Override
+            protected boolean performHealthCheck() {
+                // Wanaku and the JVM may resolve localhost in different orders.
+                String endpoint = ":" + getHttpPort() + WanakuTestConstants.SERVER_HEALTH_PATH;
+                await().atMost(config.getDefaultTimeout())
+                        .until(() -> HealthCheckUtils.checkHealth("http://127.0.0.1" + endpoint)
+                                || HealthCheckUtils.checkHealth("http://[::1]" + endpoint));
+                return true;
+            }
+        };
+        server.prepare();
+        server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", "");
+        server.addEnvironmentVariable("WANAKU_CORS_ORIGIN", RESTRICTED_ORIGIN);
+        String hostname = "localhost:" + server.getHttpPort();
+        server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", hostname);
+        String loopback = "127.0.0.1:" + server.getMcpPort();
+        Files.writeString(server.getPipelineConfigFile(), staticPipeline(loopback, RESTRICTED_ORIGIN));
         server.start("startup-boundary-hostname");
 
-        assertDiagnostic(HOSTNAME, "static-http", hostname);
+        assertDiagnostic(HOSTNAME, MANAGEMENT, hostname);
         assertThat(diagnostics()).hasSize(1);
     }
 
