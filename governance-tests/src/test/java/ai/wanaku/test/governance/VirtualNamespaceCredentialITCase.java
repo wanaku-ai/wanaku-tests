@@ -153,7 +153,67 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
         assertCredentialDecisions("block", 2);
     }
 
+    @Test
+    @DisplayName("Managed header collision takes precedence over invalid credential material")
+    void shouldRejectCollisionBeforeBrokerage() throws Exception {
+        String clientHeader = "Bearer synthetic-client-token";
+        String malformedSecret = "synthetic-invalid-token\nsecond-line";
+        startCredentialServer(OWNER, malformedSecret);
+        registerVirtualForward();
+
+        try (HttpClient http = HttpClient.newHttpClient();
+                AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
+            JsonNode collision = AuditRequests.send(
+                    http,
+                    server.getMcpBaseUrl(),
+                    OWNER,
+                    AuditRequests.tool("credential-collision", CAPTURE_TOOL, "must-not-arrive"),
+                    null,
+                    Map.of("aUtHoRiZaTiOn", clientHeader));
+            assertThat(collision.path("error").path("code").asInt()).isEqualTo(-32603);
+            assertThat(collision.path("error").path("message").asText())
+                    .isEqualTo("client header collides with a managed credential header");
+
+            JsonNode malformed = AuditRequests.send(
+                    http,
+                    server.getMcpBaseUrl(),
+                    OWNER,
+                    AuditRequests.tool("credential-malformed", CAPTURE_TOOL, "must-not-arrive"),
+                    null);
+            assertThat(malformed.path("error").path("code").asInt()).isEqualTo(-32603);
+            assertThat(malformed.path("error").path("message").asText()).isEqualTo("credential brokerage failed");
+
+            JsonNode events = audit.listEvents(Map.of("operation", "credential/invocation", "target", FORWARD))
+                    .path("events");
+            assertThat(events)
+                    .satisfiesExactlyInAnyOrder(
+                            event -> assertCredentialFailure(event, "block", "header_collision"),
+                            event -> assertCredentialFailure(event, "error", "injection_failure"));
+            assertThat(events.toString())
+                    .doesNotContain(
+                            clientHeader,
+                            "synthetic-client-token",
+                            "synthetic-invalid-token",
+                            "second-line",
+                            SECRET_VARIABLE);
+        }
+
+        assertThat(captureCounts()).isEqualTo(new CaptureCounts(0, 0, 0));
+        assertUpstreamAuthorization("absent");
+    }
+
+    private void assertCredentialFailure(JsonNode event, String decision, String reason) {
+        assertThat(event.path("filter").asText()).isEqualTo("wanaku_credentials");
+        assertThat(event.path("decision").asText()).isEqualTo(decision);
+        assertThat(event.path("reason_code").asText()).isEqualTo(reason);
+        assertThat(event.path("attributes").path("binding_id").asText()).isEqualTo(BINDING);
+    }
+
     private void startCredentialServer(String permittedNamespace) throws Exception {
+        startCredentialServer(permittedNamespace, SECRET);
+    }
+
+    private void startCredentialServer(String permittedNamespace, String secret) throws Exception {
         ObjectNode virtualRule =
                 MAPPER.createObjectNode().put("id", "allow-virtual").put("effect", "allow");
         virtualRule.putObject("selectors").put("namespace", VIRTUAL);
@@ -203,6 +263,7 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
                                 OTHER_SECRET_VARIABLE,
                                 OTHER_OWNER);
         server = new WanakuServerManager(baseConfig.toBuilder()
+                .forwardHeaders("Authorization")
                 .governanceEnabled(true)
                 .mcpIdFilterEnabled(true)
                 .actionPolicyJson(GovernancePolicies.policy(virtualRule, concreteRule, otherRule))
@@ -211,7 +272,7 @@ class VirtualNamespaceCredentialITCase extends GovernanceTestBase {
                 .extraWanakuConfig(bindings)
                 .build());
         server.prepare();
-        server.addEnvironmentVariable(SECRET_VARIABLE, SECRET);
+        server.addEnvironmentVariable(SECRET_VARIABLE, secret);
         server.addEnvironmentVariable(OTHER_SECRET_VARIABLE, OTHER_SECRET);
         server.start(getClass().getSimpleName());
     }
