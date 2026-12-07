@@ -20,9 +20,9 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 /**
  * Failures of a local LLM evaluator follow {@code on_failure} in enforce mode. The deterministic LLM
- * stub produces each failure: an HTTP error, an empty result, a response slower than the client
- * timeout, a refused connection, and a result that fails the evaluator result schema twice (the
- * first answer and the schema-correction retry).
+ * stub produces HTTP errors, blank results, timeouts, refused connections, and results that fail
+ * schema validation. The evaluator has a result schema in every case. Only schema rejection
+ * triggers a correction request.
  *
  * <p>{@code on_failure: deny} must block the call with {@code -32001} before it reaches the
  * upstream; {@code on_failure: allow} must forward it. Both record the safe failure reason code.
@@ -46,7 +46,10 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
         return Stream.of("deny", "allow")
                 .flatMap(onFailure -> Stream.of(
                         Arguments.of(onFailure, "http-error", "evaluator_llm_failed", 1),
+                        Arguments.of(onFailure, "unauthorized", "evaluator_remote_auth_failed", 1),
+                        Arguments.of(onFailure, "forbidden", "evaluator_remote_auth_failed", 1),
                         Arguments.of(onFailure, "empty-result", "evaluator_llm_failed", 1),
+                        Arguments.of(onFailure, "whitespace-result", "evaluator_llm_failed", 1),
                         Arguments.of(onFailure, "timeout", "evaluator_remote_timeout", 1),
                         Arguments.of(onFailure, "unavailable", "evaluator_remote_unavailable", 0),
                         Arguments.of(onFailure, "schema-rejected", "evaluator_schema_invalid", 2)));
@@ -61,12 +64,9 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
         registerCaptureForward(NAMESPACE);
         connect(NAMESPACE);
 
-        ObjectNode schema = null;
-        if ("schema-rejected".equals(scenario)) {
-            // The stub verdict has only "level", so a required "reason" rejects every answer.
-            schema = MAPPER.createObjectNode().put("type", "object");
-            schema.putArray("required").add("level").add("reason");
-        }
+        // The default stub verdict has only "level". Requiring "reason" rejects both schema-case answers.
+        ObjectNode schema = MAPPER.createObjectNode().put("type", "object");
+        schema.putArray("required").add("level").add("reason");
         var registered = new EvaluatorClient(server.getBaseUrl(), null)
                 .updateEvaluators(EvaluatorConfigs.llm(
                                 EVALUATOR,
@@ -82,6 +82,9 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
 
         switch (scenario) {
             case "http-error" -> llmStub.failWithStatus(500);
+            case "unauthorized" -> llmStub.failWithStatus(401);
+            case "forbidden" -> llmStub.failWithStatus(403);
+            case "whitespace-result" -> llmStub.respondWithContent(" ");
             case "empty-result" -> llmStub.respondWithContent("");
             case "timeout" -> llmStub.delayResponses(SLOWER_THAN_CLIENT_TIMEOUT);
             case "unavailable" -> llmStub.stop();
