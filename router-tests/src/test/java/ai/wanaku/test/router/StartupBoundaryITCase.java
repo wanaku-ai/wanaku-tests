@@ -65,12 +65,13 @@ class StartupBoundaryITCase {
     @Test
     void loopbackAddressIsQuietButHostnameExposureIsUnknown() throws IOException {
         prepareServer("", RESTRICTED_ORIGIN);
-        server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", "localhost:" + server.getHttpPort());
-        String loopback = "127.0.0.1:" + server.getMcpPort();
-        Files.writeString(server.getPipelineConfigFile(), staticPipeline(loopback, RESTRICTED_ORIGIN));
+        // Keep readiness independent of the hostname listener's IPv4/IPv6 resolution.
+        server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", "127.0.0.1:" + server.getHttpPort());
+        String hostname = "localhost:" + server.getMcpPort();
+        Files.writeString(server.getPipelineConfigFile(), staticPipeline(hostname, RESTRICTED_ORIGIN));
         server.start("startup-boundary-hostname");
 
-        assertDiagnostic(HOSTNAME, MANAGEMENT, "localhost:" + server.getHttpPort());
+        assertDiagnostic(HOSTNAME, "static-http", hostname);
         assertThat(diagnostics()).hasSize(1);
     }
 
