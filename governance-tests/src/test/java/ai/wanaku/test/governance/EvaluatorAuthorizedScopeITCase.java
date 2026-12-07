@@ -64,12 +64,22 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
     private String ownerDigest;
     private String otherDigest;
 
+    private static final String EXTERNAL_AUTHORIZATION_BINARY = "wanaku.test.server.external-authorization-binary";
+
     @Override
     protected void checkAdditionalRequirements(TestConfiguration config) {
-        String property = "wanaku.test.server.namespace-authorization-filter";
-        assumeThat(Boolean.getBoolean(property))
-                .as("Evaluator scope requires the wanaku_namespace_authorization filter (set -D%s=true)", property)
+        String binary = System.getProperty(EXTERNAL_AUTHORIZATION_BINARY);
+        assumeThat(binary)
+                .as("Evaluator scope requires the test server adapter (set -D%s)", EXTERNAL_AUTHORIZATION_BINARY)
+                .isNotBlank();
+        assertThat(Files.isExecutable(Path.of(binary)))
+                .as("Executable test server adapter")
                 .isTrue();
+    }
+
+    @Override
+    protected void configureGovernedServer(TestConfiguration.Builder builder) {
+        builder.serverBinaryPath(Path.of(System.getProperty(EXTERNAL_AUTHORIZATION_BINARY)));
     }
 
     @Test
@@ -153,15 +163,20 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
                       - filter: mcp
                       - filter: wanaku_mcp_id
                       - filter: wanaku_namespace
-                      - filter: wanaku_namespace_authorization
+                      - filter: test_namespace_grants
                         grants:
                           "%s": [%s, %s]
                           "%s": [%s]
+                      - filter: wanaku_namespace_authorization
                       - filter: wanaku_action_policy
                       - filter: wanaku_evaluator
                       - filter: wanaku_tool_list
                   - name: scoped_inference
                     filters:
+                      - filter: test_namespace_grants
+                        grants:
+                          "%s": [%s]
+                          "%s": [%s]
                       - filter: wanaku_intercept
                         conversation_namespace: %s
                       - filter: router
@@ -177,6 +192,10 @@ class EvaluatorAuthorizedScopeITCase extends GovernanceTestBase {
                                 ownerDigest,
                                 OWNER,
                                 OTHER,
+                                otherDigest,
+                                OWNER,
+                                ownerDigest,
+                                OWNER,
                                 otherDigest,
                                 OWNER,
                                 OWNER,

@@ -216,6 +216,11 @@ jobs:
           cargo build -p wanaku-feature-evaluator
           # Debug build: release optimizations make the server build too slow for CI.
           cargo build --bin wanaku-server
+          # Older revisions do not expose the external authorization embedding API.
+          if [ -f types/src/authorization.rs ]; then
+            bash ../../fixtures/evaluator-authorization-server/build.sh .
+            echo "EVALUATOR_AUTHORIZATION_SERVER=$(pwd)/target/debug/wanaku-evaluator-authorization-server" >> "$GITHUB_ENV"
+          fi
 
           # The evaluator revision tests activate a real WASM action; ensure one is present.
           # The build script normally produces it, but on a cached build it may not rerun, so
@@ -336,9 +341,9 @@ jobs:
               source/wanaku/server/src/default.yaml 2>/dev/null; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.a2a-enabled=true"
           fi
-          # Namespace authorization is opt-in and is absent from the server's default pipeline.
-          if [ -f source/wanaku/filters/src/namespace_authorization.rs ]; then
-            EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.namespace-authorization-filter=true"
+          if [ -n "$EVALUATOR_AUTHORIZATION_SERVER" ]; then
+            test -x "$EVALUATOR_AUTHORIZATION_SERVER" || { echo "::error::Evaluator authorization fixture server missing"; exit 1; }
+            EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.external-authorization-binary=$EVALUATOR_AUTHORIZATION_SERVER"
           fi
           if [ -n "$CLI_PATH" ]; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.cli.path=$CLI_PATH"
