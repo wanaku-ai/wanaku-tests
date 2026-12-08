@@ -11,7 +11,7 @@ classes in the table.
 
 | Ticket | Upstream | Pull requests | Test classes |
 |--------|----------|---------------|--------------|
-| [#219](https://github.com/wanaku-ai/wanaku-tests/issues/219) pipeline order | wanaku#1900 | #235 | `ActionPolicyAllowITCase`, `ActionPolicyDenyITCase`, `ActionPolicyLabelSelectorITCase`, `ActionPolicyNamespaceScopingITCase`, `EvaluatorPipelineITCase` |
+| [#219](https://github.com/wanaku-ai/wanaku-tests/issues/219) pipeline order | wanaku#1900 | #235 | `ActionPolicyDenyITCase`, `EvaluatorPipelineITCase` |
 | [#220](https://github.com/wanaku-ai/wanaku-tests/issues/220) evaluator revisions | wanaku#1868 | #229 | `EvaluatorRevisionRecoveryITCase` (router-tests) |
 | [#221](https://github.com/wanaku-ai/wanaku-tests/issues/221) selectors and predicates | wanaku#1902 | #239 | `ActionPolicySelectorITCase`, `ActionPolicyPredicateITCase`, `ActionPolicyValidationITCase` |
 | [#222](https://github.com/wanaku-ai/wanaku-tests/issues/222) deny precedence | wanaku#1905 | #240 | `ActionPolicyPrecedenceITCase`, `EvaluatorPipelineITCase` |
@@ -30,10 +30,10 @@ The governance-tests classes are in [`governance-tests`](../../governance-tests/
 |--------------------------|-------|
 | A documented action-policy schema is available | Not an integration test. The Wanaku documentation owns the schema. |
 | Every rule has a stable identifier and an `allow` or `deny` effect | `ActionPolicyValidationITCase.acceptedPolicyPreservesStableIdsAndMetadataOnRetrieval` |
-| Policies can match namespace and MCP method | `ActionPolicyNamespaceScopingITCase`, `ActionPolicySelectorITCase.selectorsMatchIndividuallyAndAsConjunction` |
+| Policies can match namespace and MCP method | `ActionPolicySelectorITCase.selectorsMatchIndividuallyAndAsConjunction` |
 | Policies can match tool, resource and prompt targets | `ActionPolicyDenyITCase`, `ActionPolicySelectorITCase` |
 | Exact and validated glob target matching | `ActionPolicySelectorITCase.exactAndGlobNamesUseLiteralAndWildcardSemantics`, `ActionPolicyValidationITCase` |
-| Registry-label matching | `ActionPolicyLabelSelectorITCase`, `ActionPolicySelectorITCase` |
+| Registry-label matching | `ActionPolicySelectorITCase` |
 | Bounded JSON Pointer predicates | `ActionPolicyPredicateITCase`, `McpRequestParsingITCase.preservesTypedArguments` |
 | Invalid identifiers, selectors, pointers and predicates are rejected | `ActionPolicyValidationITCase.rejectsInvalidPolicyWithoutReplacingActiveState`, `GovernanceStartupValidationITCase` |
 | All applicable rules are evaluated, and a deny wins over every allow | `ActionPolicyPrecedenceITCase`, `AuditEventsITCase` (all matched denies are recorded) |
