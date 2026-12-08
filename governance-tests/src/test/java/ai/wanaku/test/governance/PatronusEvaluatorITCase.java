@@ -3,6 +3,7 @@ package ai.wanaku.test.governance;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.client.EvaluatorClient;
 import ai.wanaku.test.client.EvaluatorClient.EvaluatorResponse;
@@ -65,7 +66,8 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
         addEvaluator(tiger, TIGER, tigerAssets, processor);
         ObjectNode wolfEngine = (ObjectNode) wolf.path("engine");
         ObjectNode tigerEngine = (ObjectNode) tiger.path("engine");
-        long initialRevision = revisionId(evaluators.updateEvaluators(config.toString()));
+        // The first activation verifies both FP32 exports and creates both native sessions.
+        long initialRevision = revisionId(evaluators.updateEvaluators(config.toString(), Duration.ofMinutes(2)));
 
         try (HttpClient http = HttpClient.newHttpClient();
                 AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {

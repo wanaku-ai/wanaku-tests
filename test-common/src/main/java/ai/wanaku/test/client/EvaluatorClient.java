@@ -56,9 +56,15 @@ public class EvaluatorClient {
 
     /** Updates evaluators via PUT with a raw JSON body. */
     public EvaluatorResponse updateEvaluators(String jsonBody) {
+        return updateEvaluators(jsonBody, Duration.ofSeconds(30));
+    }
+
+    /** Updates evaluators with a request budget that includes preparing the new engine sessions. */
+    public EvaluatorResponse updateEvaluators(String jsonBody, Duration timeout) {
         LOG.debug("Updating evaluators");
 
         HttpRequest request = buildRequest(WanakuTestConstants.EVALUATORS_PATH)
+                .timeout(timeout)
                 .PUT(HttpRequest.BodyPublishers.ofString(jsonBody))
                 .header("Content-Type", "application/json")
                 .build();
