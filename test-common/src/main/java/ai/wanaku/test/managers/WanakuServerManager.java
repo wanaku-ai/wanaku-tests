@@ -217,6 +217,11 @@ public class WanakuServerManager extends ProcessManager {
         return wanakuConfigFile;
     }
 
+    /** Generated Praxis pipeline configuration. A test can rewrite it before starting the server. */
+    public Path getPipelineConfigFile() {
+        return pipelineConfigFile;
+    }
+
     private Path generatePipelineConfig() throws IOException {
         List<String> lines = new ArrayList<>(List.of(
                 "listeners:",
