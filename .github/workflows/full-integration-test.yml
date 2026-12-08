@@ -303,13 +303,9 @@ jobs:
           download_model tiger tiger-guard-content-moderation-small 588909aede38da44a3480724b581003a433c78d0 \
             333fb58f398768b45eacd289d8470f8cd81a85ce5a3d348fc91eae5d232cf2e9
 
-          npx --yes @bytecodealliance/jco@1.43.0 componentize "$source_dir/actions/js-examples/patronus-block.js" \
-            --wit "$source_dir/features/evaluator/wit/evaluator.wit" \
-            --world-name evaluator-action --disable all -o "$assets/patronus-block.wasm"
           {
             echo "PATRONUS_WOLF_DIR=$assets/wolf"
             echo "PATRONUS_TIGER_DIR=$assets/tiger"
-            echo "PATRONUS_PROCESSOR=$assets/patronus-block.wasm"
             echo "ORT_DYLIB_PATH=$assets/onnxruntime-linux-x64-1.24.4/lib/libonnxruntime.so"
           } >> "$GITHUB_ENV"
 

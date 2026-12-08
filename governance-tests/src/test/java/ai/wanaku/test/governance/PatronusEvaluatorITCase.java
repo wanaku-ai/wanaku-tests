@@ -31,10 +31,10 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
 
     @Override
     protected void checkAdditionalRequirements(TestConfiguration config) {
-        if (System.getenv("PATRONUS_PROCESSOR") == null) {
-            LOG.warn("Patronus integration requires the pinned models, processor and ONNX Runtime");
+        if (System.getenv("PATRONUS_WOLF_DIR") == null) {
+            LOG.warn("Patronus integration requires the pinned models and ONNX Runtime");
         }
-        assumeThat(System.getenv("PATRONUS_PROCESSOR")).as("PATRONUS_PROCESSOR").isNotBlank();
+        assumeThat(System.getenv("PATRONUS_WOLF_DIR")).as("PATRONUS_WOLF_DIR").isNotBlank();
         for (String variable : new String[] {"PATRONUS_WOLF_DIR", "PATRONUS_TIGER_DIR"}) {
             Path directory = requiredPath(variable);
             assertThat(directory.resolve("model.onnx")).isRegularFile();
@@ -48,7 +48,11 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
         Path wolfAssets = requiredPath("PATRONUS_WOLF_DIR");
         Path tigerAssets = requiredPath("PATRONUS_TIGER_DIR");
         Path wolfAlias = Files.createSymbolicLink(temporaryDirectory.resolve("wolf"), wolfAssets);
-        Path processor = requiredPath("PATRONUS_PROCESSOR");
+        Path processor = temporaryDirectory.resolve("classification.wat");
+        try (var fixture = PatronusEvaluatorITCase.class.getResourceAsStream("/patronus/classification.wat")) {
+            assertThat(fixture).as("Patronus classification processor fixture").isNotNull();
+            Files.copy(fixture, processor);
+        }
 
         startGovernedServer(
                 GovernancePolicies.policy(), GovernancePolicies.posture("enforce", "allow", "deny", "basic", null));
