@@ -9,8 +9,7 @@ forward, and use the tool through MCP and the CLI.
 
 | Class | What it tests |
 |-------|---------------|
-| `EchoToolDefaultNamespaceITCase` | The echo tool appears in the `default` namespace, answers a call, and goes away when CIC stops. A call after that fails. |
-| `EchoToolCustomNamespaceITCase` | The same lifecycle in the `integration-test` namespace. |
+| `EchoToolCustomNamespaceITCase` | The echo tool appears in the `integration-test` namespace, answers a call, and goes away when CIC stops. A call after that fails. |
 | `EchoToolCliITCase` | `wanaku forwards add`, the tool list, the tool details and `wanaku forwards remove` through the CLI. |
 
 ## Prerequisites

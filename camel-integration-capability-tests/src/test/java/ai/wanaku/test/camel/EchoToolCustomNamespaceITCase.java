@@ -14,9 +14,15 @@ import org.junit.jupiter.api.TestMethodOrder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Scenario 2: CIC echo tool lifecycle in a custom namespace ("integration-test").
+ * CIC echo tool lifecycle in a custom namespace ("integration-test").
  *
- * Same steps as Scenario 1 but using namespace "integration-test" instead of "default".
+ * <ol>
+ *   <li>Launch CIC with the echo tool route</li>
+ *   <li>Register it as a forward and verify the echo tool appears</li>
+ *   <li>Call the echo tool via MCP and check the result</li>
+ *   <li>Shut down CIC and check the tool is removed</li>
+ *   <li>Try calling the tool again and verify it fails</li>
+ * </ol>
  */
 @QuarkusTest
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
