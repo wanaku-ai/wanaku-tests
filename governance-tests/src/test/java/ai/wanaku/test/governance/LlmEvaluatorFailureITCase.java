@@ -9,6 +9,7 @@ import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.client.EvaluatorClient;
 import ai.wanaku.test.config.TestConfiguration;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Timeout;
@@ -132,7 +133,10 @@ class LlmEvaluatorFailureITCase extends GovernanceTestBase {
             assertThat(event.path("evaluator").asText()).isEqualTo(EVALUATOR);
             assertThat(event.path("reason_code").asText()).isEqualTo(reasonCode);
             JsonNode attributes = event.path("attributes");
-            assertThat(attributes.path("failure").asBoolean()).isTrue();
+            assertThat(attributes.path("failure")).isEqualTo(BooleanNode.TRUE);
+            assertThat(attributes.path("no_match")).isEqualTo(BooleanNode.FALSE);
+            assertThat(attributes.path("skipped")).isEqualTo(BooleanNode.FALSE);
+            assertThat(attributes.path("side_effects_suppressed")).isEqualTo(BooleanNode.FALSE);
             assertThat(attributes.path("engine").asText()).isEqualTo("llm");
             assertThat(attributes.path("evaluation_status").asText()).isEqualTo("error");
             String action = "deny".equals(onFailure) ? "block" : "pass";
