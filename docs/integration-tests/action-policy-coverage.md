@@ -12,7 +12,7 @@ classes in the table.
 | Ticket | Upstream | Pull requests | Test classes |
 |--------|----------|---------------|--------------|
 | [#219](https://github.com/wanaku-ai/wanaku-tests/issues/219) pipeline order | wanaku#1900 | #235 | `ActionPolicyDenyITCase`, `EvaluatorPipelineITCase` |
-| [#220](https://github.com/wanaku-ai/wanaku-tests/issues/220) evaluator revisions | wanaku#1868 | #229 | `EvaluatorRevisionRecoveryITCase` (router-tests) |
+| [#220](https://github.com/wanaku-ai/wanaku-tests/issues/220) evaluator revisions | wanaku#1868 | #229 | `RevisionStreamIsolationITCase` and `EvaluatorsCliITCase` (router-tests) now cover the cases of the removed `EvaluatorRevisionRecoveryITCase` |
 | [#221](https://github.com/wanaku-ai/wanaku-tests/issues/221) selectors and predicates | wanaku#1902 | #239 | `ActionPolicySelectorITCase`, `ActionPolicyPredicateITCase`, `ActionPolicyValidationITCase` |
 | [#222](https://github.com/wanaku-ai/wanaku-tests/issues/222) deny precedence | wanaku#1905 | #240 | `ActionPolicyPrecedenceITCase`, `EvaluatorPipelineITCase` |
 | [#223](https://github.com/wanaku-ai/wanaku-tests/issues/223) request parsing | wanaku#1904 | #241 | `McpRequestParsingITCase` |
