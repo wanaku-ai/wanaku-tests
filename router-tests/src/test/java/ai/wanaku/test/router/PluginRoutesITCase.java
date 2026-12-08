@@ -16,6 +16,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import ai.wanaku.test.config.TestConfiguration;
 import ai.wanaku.test.managers.WanakuServerManager;
+import ai.wanaku.test.utils.PortUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -57,7 +58,7 @@ class PluginRoutesITCase {
                 "/mismatched.zip", mismatched,
                 "/missing-manifest.zip", missingManifest,
                 "/invalid.zip", "not a ZIP archive".getBytes(StandardCharsets.UTF_8));
-        upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", PortUtils.findAvailablePort()), 0);
         upstream.createContext("/", exchange -> {
             try (exchange) {
                 String path = exchange.getRequestURI().getPath();
