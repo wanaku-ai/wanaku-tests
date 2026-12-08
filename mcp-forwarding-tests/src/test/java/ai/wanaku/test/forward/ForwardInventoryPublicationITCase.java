@@ -2,8 +2,14 @@ package ai.wanaku.test.forward;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -14,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 import io.quarkus.test.junit.QuarkusTest;
+import ai.wanaku.test.WanakuTestConstants;
 import ai.wanaku.test.client.ForwardsClient.ForwardExistsException;
 import ai.wanaku.test.client.ForwardsClient.ForwardsClientException;
 import ai.wanaku.test.client.RawMcpClient;
@@ -74,6 +81,55 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
                 previous.stop(0);
             }
         }
+    }
+
+    @Test
+    void shouldPublishConvertedToolsResourcesAndTemplates() throws Exception {
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            var tools = convertedEntries(http, WanakuTestConstants.TOOLS_PATH);
+            assertThat(tools).extracting(entry -> entry.path("name").asText()).containsExactly("conversion-tool");
+            JsonNode tool = tools.getFirst();
+            assertThat(tool.at("/inputSchema/type").asText()).isEqualTo("object");
+            assertThat(tool.path("title").asText()).isEqualTo("Discovery tool");
+
+            var resources = convertedEntries(http, WanakuTestConstants.RESOURCES_PATH);
+            assertThat(resources)
+                    .extracting(entry -> entry.path("name").asText())
+                    .containsExactly("conversion-document", "conversion-template");
+            JsonNode document = resources.getFirst();
+            assertThat(document.path("location").asText()).isEqualTo("test://document");
+            assertThat(document.path("mimeType").asText()).isEqualTo("text/plain");
+            assertThat(document.path("labels").has("wanaku.is_template")).isFalse();
+            JsonNode template = resources.getLast();
+            assertThat(template.path("location").asText()).isEqualTo("test://documents/{id}");
+            assertThat(template.path("description").asText()).isEqualTo("Document by ID");
+            assertThat(template.path("labels").path("wanaku.is_template").asText())
+                    .isEqualTo("true");
+        }
+    }
+
+    private List<JsonNode> convertedEntries(HttpClient http, String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(getServerBaseUrl() + path))
+                .timeout(Duration.ofSeconds(15))
+                .build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        JsonNode entries = MAPPER.readTree(response.body()).path("data");
+        assertThat(entries.isArray()).isTrue();
+        List<JsonNode> owned = StreamSupport.stream(entries.spliterator(), false)
+                .filter(entry -> FORWARD.equals(entry.path("forwardId").asText()))
+                .toList();
+        assertThat(owned)
+                .allSatisfy(entry -> assertThat(entry.path("name").asText()).isNotBlank());
+        List<JsonNode> converted = owned.stream()
+                .filter(entry -> entry.path("name").asText().startsWith("conversion-"))
+                .sorted(Comparator.comparing(entry -> entry.path("name").asText()))
+                .toList();
+        assertThat(converted).allSatisfy(entry -> {
+            assertThat(entry.path("namespace").asText()).isEqualTo(testNamespaceName);
+            assertThat(entry.path("enabled").asBoolean()).isTrue();
+        });
+        return converted;
     }
 
     @Test
@@ -310,7 +366,18 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
                             var capabilities = result.putObject("capabilities");
                             CAPABILITY_KINDS.forEach(capabilities::putObject);
                         }
-                        case "resources/templates/list" -> result.putArray("resourceTemplates");
+                        case "resources/templates/list" -> {
+                            var templates = result.putArray("resourceTemplates");
+                            templates
+                                    .addObject()
+                                    .put("name", "conversion-template")
+                                    .put("uriTemplate", "test://documents/{id}")
+                                    .put("description", "Document by ID");
+                            templates
+                                    .addObject()
+                                    .put("name", "conversion-invalid-template")
+                                    .put("uriTemplate", "");
+                        }
                         case "tools/call" ->
                             result.putArray("content")
                                     .addObject()
@@ -326,6 +393,25 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
                                 } else if ("resources".equals(kind)) {
                                     entry.put("uri", "test://" + name);
                                 }
+                            }
+                            if ("tools".equals(kind)) {
+                                entries.addObject()
+                                        .put("name", " conversion-tool ")
+                                        .put("title", "Discovery tool")
+                                        .putObject("inputSchema")
+                                        .put("type", "object");
+                                entries.addObject()
+                                        .put("name", " ")
+                                        .putObject("inputSchema")
+                                        .put("type", "object");
+                            } else if ("resources".equals(kind)) {
+                                entries.addObject()
+                                        .put("name", "conversion-document")
+                                        .put("uri", "test://document")
+                                        .put("mimeType", "text/plain");
+                                entries.addObject()
+                                        .put("name", "conversion-invalid-document")
+                                        .put("uri", "");
                             }
                         }
                         default -> {
