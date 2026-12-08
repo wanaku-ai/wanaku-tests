@@ -17,6 +17,7 @@ import ai.wanaku.test.config.TestConfiguration;
 import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 
 import static org.awaitility.Awaitility.await;
 
@@ -79,7 +80,7 @@ class ConversationTraceITCase {
         assertThat(full.path("total").asInt()).isEqualTo(2);
         assertThat(full.path("requests_with_remote_parent").asInt()).isEqualTo(2);
         assertThat(full.path("requests_with_retained_parent").asInt()).isEqualTo(1);
-        assertThat(full.path("correlation_incomplete").asBoolean(true)).isFalse();
+        assertThat(full.path("correlation_incomplete")).isEqualTo(BooleanNode.FALSE);
         assertThat(full.toString()).doesNotContain("private-payload");
 
         JsonNode page = data(CONVERSATIONS + "/agent-turn?offset=1&limit=1");
@@ -119,12 +120,12 @@ class ConversationTraceITCase {
         sendUnsupported("uncorrelated", traceparent("0".repeat(32), REMOTE_PARENT), null);
         sendUnsupported("uncorrelated", null, null);
         JsonNode timeline = awaitTimeline(CONVERSATIONS + "/uncorrelated", 2);
-        assertThat(timeline.path("correlation_incomplete").asBoolean()).isTrue();
+        assertThat(timeline.path("correlation_incomplete")).isEqualTo(BooleanNode.TRUE);
         assertThat(timeline.path("requests_with_remote_parent").asInt(-1)).isZero();
         JsonNode first = timeline.at("/spans/0");
         JsonNode second = timeline.at("/spans/1");
-        assertThat(first.path("parent_span_id").isNull()).isTrue();
-        assertThat(second.path("parent_span_id").isNull()).isTrue();
+        assertThat(first.hasNonNull("parent_span_id")).isFalse();
+        assertThat(second.hasNonNull("parent_span_id")).isFalse();
         assertThat(first.path("trace_id").asText()).matches("[0-9a-f]{32}").isNotEqualTo("0".repeat(32));
         assertThat(second.path("trace_id").asText())
                 .matches("[0-9a-f]{32}")
@@ -141,7 +142,7 @@ class ConversationTraceITCase {
         sendUnsupported("new-turn", traceparent(HTTP_TRACE_ID, REMOTE_PARENT), null);
         JsonNode retained = awaitTimeline(TRACES + "/" + HTTP_TRACE_ID, 1);
         assertThat(retained.at("/retention/evicted_traces").asLong()).isEqualTo(1);
-        assertThat(retained.at("/retention/incomplete").asBoolean()).isTrue();
+        assertThat(retained.at("/retention/incomplete")).isEqualTo(BooleanNode.TRUE);
         assertThat(get(TRACES + "/" + TRACE_ID).statusCode()).isEqualTo(404);
         assertThat(get(CONVERSATIONS + "/old-turn").statusCode()).isEqualTo(404);
 
@@ -153,7 +154,7 @@ class ConversationTraceITCase {
         assertThat(empty.path("total").asInt(-1)).isZero();
         assertThat(empty.at("/retention/evicted_traces").asLong(-1)).isZero();
         assertThat(empty.at("/retention/dropped_spans").asLong(-1)).isZero();
-        assertThat(empty.at("/retention/incomplete").asBoolean(true)).isFalse();
+        assertThat(empty.at("/retention/incomplete")).isEqualTo(BooleanNode.FALSE);
     }
 
     @Test
@@ -211,6 +212,7 @@ class ConversationTraceITCase {
         startServer(32);
         try (var upstream = new TraceToolUpstream();
                 var client = new RawMcpClient(server.getMcpBaseUrl() + "/default/mcp")) {
+            upstream.start("conversation-trace");
             new ForwardsClient(server.getBaseUrl(), null).add("trace-upstream", upstream.endpoint(), "default");
             client.initialize();
             // Forward discovery runs asynchronously after registration.
@@ -233,7 +235,7 @@ class ConversationTraceITCase {
                             .formatted(TraceToolUpstream.TOOL, toolError, traceparent(TRACE_ID, REMOTE_PARENT)));
             assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
             JsonNode result = mapper.readTree(response.body()).required("result");
-            assertThat(result.required("isError").booleanValue()).isEqualTo(toolError);
+            assertThat(result.required("isError")).isEqualTo(BooleanNode.valueOf(toolError));
             assertThat(result.at("/content/0/text").asText()).isEqualTo(TraceToolUpstream.RESULT_TEXT);
 
             JsonNode timeline = awaitTimeline(TRACES + "/" + TRACE_ID, 1);
@@ -258,8 +260,7 @@ class ConversationTraceITCase {
     }
 
     private void startServer(int spanBudget) throws Exception {
-        server = new WanakuServerManager(
-                config.toBuilder().mcpIdFilterEnabled(true).build());
+        server = new WanakuServerManager(config);
         server.enableConversationTracing();
         server.addEnvironmentVariable("WANAKU_TRACE_MAX_SPANS", Integer.toString(spanBudget));
         server.prepare();
