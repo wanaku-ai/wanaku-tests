@@ -87,15 +87,6 @@ final class GovernancePolicies {
         return rule;
     }
 
-    static ObjectNode denyToolWithLabel(String id, String labelKey, String labelValue, String message) {
-        ObjectNode rule = baseRule(id, message);
-        ObjectNode selectors = rule.putObject("selectors");
-        selectors.put("operation", "tools/call");
-        selectors.put("target_type", "tool");
-        selectors.putObject("labels").put(labelKey, labelValue);
-        return rule;
-    }
-
     static ObjectNode denyResourceByUri(String id, String uri, String message) {
         ObjectNode rule = baseRule(id, message);
         ObjectNode selectors = rule.putObject("selectors");
