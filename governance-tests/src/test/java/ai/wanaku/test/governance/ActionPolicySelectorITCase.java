@@ -7,6 +7,7 @@ import ai.wanaku.test.client.ActionPolicyClient;
 import ai.wanaku.test.client.McpTestClient;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -20,6 +21,40 @@ class ActionPolicySelectorITCase extends GovernanceTestBase {
     private static final String OTHER_NAMESPACE = "open";
     private static final String DENY_MESSAGE = "selector matrix denied this exact request";
     private static final Map<String, String> LABELS = Map.of("tier", "restricted", "team", "security");
+
+    @Test
+    void skipsEveryMismatchingDenyRuleInTheSamePolicy() throws Exception {
+        startGovernedServer(GovernancePolicies.policy(), GovernancePolicies.enforce("allow"));
+        registerLabeledCaptureForward(NAMESPACE, LABELS);
+        McpTestClient client = connect(NAMESPACE);
+
+        ObjectNode namespace = mismatchingRule("namespace", "{\"namespace\":\"absent\"}");
+        ObjectNode operation = mismatchingRule("operation", "{\"operation\":\"resources/read\"}");
+        ObjectNode targetType = mismatchingRule("target-type", "{\"target_type\":\"resource\"}");
+        ObjectNode name = mismatchingRule("name", "{\"target_name\":{\"matcher\":\"exact\",\"value\":\"other_tool\"}}");
+        ObjectNode uri = mismatchingRule("uri", "{\"uri\":{\"matcher\":\"exact\",\"value\":\"capture://other\"}}");
+        ObjectNode labels = mismatchingRule("labels", "{\"labels\":{\"tier\":\"public\"}}");
+        ObjectNode predicate = mismatchingRule("predicate", "{\"operation\":\"tools/call\"}");
+        predicate
+                .putArray("predicates")
+                .addObject()
+                .put("operator", "equals")
+                .put("pointer", "/arguments/payload")
+                .put("value", false);
+
+        activatePolicy(namespace, operation, targetType, name, uri, labels, predicate);
+        assertToolOutcome(client, CAPTURE_TOOL, false);
+
+        ObjectNode matching = GovernancePolicies.denyTool("matching", CAPTURE_TOOL, DENY_MESSAGE);
+        activatePolicy(namespace, operation, targetType, name, uri, labels, predicate, matching);
+        assertToolOutcome(client, CAPTURE_TOOL, true);
+    }
+
+    private static ObjectNode mismatchingRule(String id, String selectors) throws Exception {
+        ObjectNode rule = GovernancePolicies.denyTool(id, CAPTURE_TOOL, "Unexpected match for " + id);
+        rule.set("selectors", MAPPER.readTree(selectors));
+        return rule;
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("selectorCases")
@@ -204,7 +239,11 @@ class ActionPolicySelectorITCase extends GovernanceTestBase {
     private void activateSelectors(ObjectNode selectors) throws Exception {
         ObjectNode rule = GovernancePolicies.denyTool("selector-matrix", CAPTURE_TOOL, DENY_MESSAGE);
         rule.set("selectors", selectors);
-        ObjectNode policy = (ObjectNode) MAPPER.readTree(GovernancePolicies.policy(rule));
+        activatePolicy(rule);
+    }
+
+    private void activatePolicy(ObjectNode... rules) throws Exception {
+        ObjectNode policy = (ObjectNode) MAPPER.readTree(GovernancePolicies.policy(rules));
         try (ActionPolicyClient client = new ActionPolicyClient(server.getBaseUrl())) {
             var response = client.updatePolicy(policy);
             assertThat(response.statusCode())
