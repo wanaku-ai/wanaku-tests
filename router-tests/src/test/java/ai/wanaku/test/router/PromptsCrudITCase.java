@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.quarkiverse.mcp.server.test.McpAssured.PromptArgument;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.client.ForwardsClient;
 import ai.wanaku.test.client.McpTestClient;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 /**
@@ -127,7 +129,21 @@ class PromptsCrudITCase extends RouterTestBase {
                     assertThat(page.prompts())
                             .as("Should discover prompts from the mock MCP server")
                             .isNotEmpty();
-                    assertThat(page.prompts()).anyMatch(p -> "summarizeIncident".equals(p.name()));
+                    assertThat(page.prompts())
+                            .filteredOn(prompt -> "summarizeIncident".equals(prompt.name()))
+                            .singleElement()
+                            .satisfies(prompt -> {
+                                assertThat(prompt.description())
+                                        .isEqualTo("Summarize a server incident for the ops team");
+                                assertThat(prompt.arguments())
+                                        .extracting(
+                                                PromptArgument::name,
+                                                PromptArgument::description,
+                                                PromptArgument::required)
+                                        .containsExactlyInAnyOrder(
+                                                tuple("serverId", "The server experiencing the issue", true),
+                                                tuple("incident", "Brief description of the incident", true));
+                            });
                     assertThat(page.prompts()).anyMatch(p -> "draftEscalation".equals(p.name()));
                 })
                 .thenAssertResults();

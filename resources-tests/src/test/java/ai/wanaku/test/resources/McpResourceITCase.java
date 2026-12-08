@@ -41,7 +41,13 @@ class McpResourceITCase extends ResourceTestBase {
                 .withAssert(page -> {
                     LOG.info("MCP resources: {}", page.resources());
                     assertThat(page.resources()).isNotEmpty();
-                    assertThat(page.resources()).anyMatch(r -> r.uri().contains("config://policies/safety-limits"));
+                    assertThat(page.resources())
+                            .filteredOn(resource -> "config://policies/safety-limits".equals(resource.uri()))
+                            .singleElement()
+                            .satisfies(
+                                    resource -> assertThat(resource.mimeType()).isEqualTo("application/json"));
+                    assertThat(page.resources())
+                            .noneMatch(resource -> "logs://{server_id}/syslog".equals(resource.uri()));
                 })
                 .send()
                 .thenAssertResults();
@@ -73,7 +79,11 @@ class McpResourceITCase extends ResourceTestBase {
                 .withAssert(page -> {
                     LOG.info("MCP resource templates: {}", page.templates());
                     assertThat(page.templates()).isNotEmpty();
-                    assertThat(page.templates()).anyMatch(t -> t.uriTemplate().contains("logs://"));
+                    assertThat(page.templates())
+                            .filteredOn(template -> "logs://{server_id}/syslog".equals(template.uriTemplate()))
+                            .singleElement();
+                    assertThat(page.templates())
+                            .noneMatch(template -> "config://policies/safety-limits".equals(template.uriTemplate()));
                 })
                 .send()
                 .thenAssertResults();
