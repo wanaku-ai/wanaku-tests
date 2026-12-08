@@ -90,6 +90,7 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
             JsonNode history = evaluators.listRevisions();
             wolfEngine.put("threshold", 1.01);
             assertRejected(evaluators, config);
+            assertThat(evaluators.listRevisions()).isEqualTo(history);
             wolfEngine.remove("threshold");
             wolfEngine.put("model_dir", tigerAssets.toString());
             tigerEngine.put("model_dir", wolfAssets.toString());
@@ -99,7 +100,13 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
             assertRejected(evaluators, config);
             tigerEngine.put("model_dir", tigerAssets.toString());
             assertThat(revisionId(evaluators.getActiveRevision())).isEqualTo(initialRevision);
-            assertThat(evaluators.listRevisions()).isEqualTo(history);
+            JsonNode rejectedHistory = evaluators.listRevisions();
+            assertThat(rejectedHistory.size()).isEqualTo(history.size() + 2);
+            assertRejectedRevision(rejectedHistory.get(0), "model directory is shared across different models");
+            assertRejectedRevision(rejectedHistory.get(1), "artifact identity mismatch");
+            for (int index = 0; index < history.size(); index++) {
+                assertThat(rejectedHistory.get(index + 2)).isEqualTo(history.get(index));
+            }
             assertBlocked(call(http, WOLF, "after-rejected-updates", INJECTION), "INJECTION");
 
             // A reload through this path would now fail. The provisioned assets are untouched.
@@ -151,6 +158,12 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
 
     private static void assertRejected(EvaluatorClient evaluators, ObjectNode config) {
         assertThat(evaluators.updateEvaluators(config.toString()).statusCode()).isEqualTo(422);
+    }
+
+    private static void assertRejectedRevision(JsonNode revision, String reason) {
+        assertThat(revision.path("status").asText()).isEqualTo("rejected");
+        assertThat(revision.path("activated_at").isNull()).isTrue();
+        assertThat(revision.path("failure_reason").asText()).contains(reason);
     }
 
     private JsonNode call(HttpClient http, String namespace, String id, String payload) throws Exception {
