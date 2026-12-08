@@ -136,4 +136,23 @@ class McpResourceITCase extends ResourceTestBase {
             assertThat(envelope.at("/error/data/kind").asText()).isEqualTo("not_found");
         }
     }
+
+    @Test
+    @DisplayName("Resource template read reports an upstream failure as a JSON-RPC error")
+    void shouldReportResourceReadFailure() throws Exception {
+        try (RawMcpClient client = new RawMcpClient(getServerMcpBaseUrl() + "/default/mcp")) {
+            client.initialize();
+            var response = client.send(
+                    """
+                    {"jsonrpc":"2.0","id":"syslog-failed","method":"resources/read",
+                     "params":{"uri":"logs://unavailable/syslog"}}
+                    """);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var envelope = new ObjectMapper().readTree(response.body());
+            assertThat(envelope.path("id").asText()).isEqualTo("syslog-failed");
+            assertThat(envelope.has("result")).isFalse();
+            assertThat(envelope.at("/error/code").asInt()).isEqualTo(-32603);
+            assertThat(envelope.at("/error/message").asText()).startsWith("forwarded resource read failed:");
+        }
+    }
 }

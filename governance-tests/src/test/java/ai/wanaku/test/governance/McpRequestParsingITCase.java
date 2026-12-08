@@ -197,6 +197,14 @@ class McpRequestParsingITCase extends GovernanceTestBase {
                     client.send(request("tools/call", 90, "{\"name\":\"capture_typed_tool\"}")),
                     MAPPER.valueToTree(90));
             assertThat(captureCounts().toolCalls()).isEqualTo(toolCallsBeforeOmission + 1);
+            assertThat(llmStub.getCallCount()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("Forwarded prompts accept omitted optional arguments and report missing required arguments")
+    void handlesOmittedPromptArguments() throws Exception {
+        try (RawMcpClient client = initializedClient()) {
             assertSuccess(
                     client.send(request("prompts/get", 91, "{\"name\":\"capture_optional_prompt\"}")),
                     MAPPER.valueToTree(91));
@@ -205,7 +213,9 @@ class McpRequestParsingITCase extends GovernanceTestBase {
             for (String params :
                     List.of("{\"name\":\"capture_prompt\"}", "{\"name\":\"capture_prompt\",\"arguments\":{}}")) {
                 // Missing required fixture arguments are upstream invocation errors, not adapter failures.
-                assertError(client.send(request("prompts/get", 92, params)), MAPPER.valueToTree(92), -32603);
+                JsonNode error =
+                        assertError(client.send(request("prompts/get", 92, params)), MAPPER.valueToTree(92), -32603);
+                assertThat(error.path("message").asText()).startsWith("forwarded prompt get failed:");
                 assertThat(captureCounts().promptGets()).isEqualTo(promptGets);
             }
             assertThat(llmStub.getCallCount()).isZero();
