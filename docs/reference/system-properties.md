@@ -27,6 +27,7 @@ These properties change the configuration that the tests give to a managed serve
 | Property | Default | Description |
 |----------|---------|-------------|
 | `wanaku.test.server.mcp-id-filter` | `false` | Adds the `wanaku_mcp_id` filter to the pipeline. Set it for servers that include [wanaku-ai/wanaku#1849](https://github.com/wanaku-ai/wanaku/pull/1849). Older servers stop at startup with this filter. |
+| `wanaku.test.server.external-authorization-binary` | not set | Path to the evaluator authorization fixture server. Build it with `bash fixtures/evaluator-authorization-server/build.sh /path/to/wanaku` after you configure the companion checkout for a server build. Full integration CI builds the fixture when the companion source includes the external authorization API from [wanaku-ai/wanaku#2353](https://github.com/wanaku-ai/wanaku/pull/2353). |
 | `wanaku.test.server.a2a-enabled` | `false` | Turns on the managed A2A listener and the A2A filters, and runs the `a2a-tests` module. |
 | `wanaku.test.server.conversation-trace` | `false` | Runs the conversation trace tests. Set it only for servers that support the `wanaku_conversation_trace` and `wanaku_mcp_unsupported` filters. |
 | `wanaku.test.server.forward-headers` | not set | Comma-separated list of request headers that the server can forward to upstream MCP servers (`WANAKU_FORWARD_HEADERS`). Header forwarding is denied by default ([wanaku-ai/wanaku#873](https://github.com/wanaku-ai/wanaku/issues/873)). `mcp-forwarding-tests` sets it to `Authorization`. |

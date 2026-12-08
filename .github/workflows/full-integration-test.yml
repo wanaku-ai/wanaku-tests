@@ -161,11 +161,22 @@ jobs:
 
       - name: Build SDK
         run: |
+          set -o pipefail
+          sdk_maven=mvn
           if [ -x source/wanaku-sdk/mvnw ]; then
-            source/wanaku-sdk/mvnw -B -DskipTests install -f source/wanaku-sdk/pom.xml
-          else
-            mvn -B -DskipTests install -f source/wanaku-sdk/pom.xml
+            sdk_maven=source/wanaku-sdk/mvnw
           fi
+          sdk_log=$(mktemp)
+          trap 'rm -f "$sdk_log"' EXIT
+          for attempt in 1 2 3; do
+            if "$sdk_maven" -B -U -DskipTests install -f source/wanaku-sdk/pom.xml 2>&1 | tee "$sdk_log"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -q 'status code: 429' "$sdk_log"; then
+              exit 1
+            fi
+            sleep "$((30 * attempt))"
+          done
 
       - name: Build Wanaku Semantic Router
         run: |
@@ -216,6 +227,11 @@ jobs:
           cargo build -p wanaku-feature-evaluator
           # Debug build: release optimizations make the server build too slow for CI.
           cargo build --bin wanaku-server
+          # Older revisions do not expose the external authorization embedding API.
+          if [ -f types/src/authorization.rs ]; then
+            bash ../../fixtures/evaluator-authorization-server/build.sh .
+            echo "EVALUATOR_AUTHORIZATION_SERVER=$(pwd)/target/debug/wanaku-evaluator-authorization-server" >> "$GITHUB_ENV"
+          fi
 
           # The evaluator revision tests activate a real WASM action; ensure one is present.
           # The build script normally produces it, but on a cached build it may not rerun, so
@@ -342,6 +358,10 @@ jobs:
           if grep -qE '^[[:space:]]*-[[:space:]]*filter:[[:space:]]*wanaku_a2a[[:space:]]*$' \
               source/wanaku/server/src/default.yaml 2>/dev/null; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.a2a-enabled=true"
+          fi
+          if [ -n "$EVALUATOR_AUTHORIZATION_SERVER" ]; then
+            test -x "$EVALUATOR_AUTHORIZATION_SERVER" || { echo "::error::Evaluator authorization fixture server missing"; exit 1; }
+            EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.server.external-authorization-binary=$EVALUATOR_AUTHORIZATION_SERVER"
           fi
           if [ -n "$CLI_PATH" ]; then
             EXTRA_OPTS="$EXTRA_OPTS -Dwanaku.test.cli.path=$CLI_PATH"
