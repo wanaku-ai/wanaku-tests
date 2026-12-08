@@ -271,6 +271,48 @@ jobs:
             echo "OPA_CAPABLE=true" >> "$GITHUB_ENV"
           fi
 
+      - name: Provision Patronus CPU evaluator fixtures
+        run: |
+          source_dir="$(pwd)/source/wanaku"
+          # Older Wanaku revisions do not include the Patronus engine.
+          if [ ! -f "$source_dir/features/evaluator/src/engines/patronus.rs" ]; then
+            exit 0
+          fi
+
+          assets="$(pwd)/artifacts/patronus"
+          mkdir -p "$assets"
+          cd "$assets"
+          curl --fail --location --retry 3 \
+            https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz \
+            --output onnxruntime.tgz
+          echo '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747  onnxruntime.tgz' | sha256sum --check
+          tar -xzf onnxruntime.tgz
+
+          download_model() {
+            local directory="$1" repository="$2" revision="$3" digest="$4"
+            local url="https://huggingface.co/patronus-studio/$repository/resolve/$revision"
+            mkdir -p "$directory"
+            curl --fail --location --retry 3 "$url/onnx/onnx_fp32/model.onnx" --output "$directory/model.onnx"
+            curl --fail --location --retry 3 "$url/tokenizer.json" --output "$directory/tokenizer.json"
+            echo "$digest  $directory/model.onnx" | sha256sum --check
+            echo "609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f  $directory/tokenizer.json" | sha256sum --check
+          }
+
+          download_model wolf wolf-defender-prompt-injection-small 1e522b77a5ed1e9360feaef583f5a5533fd8278d \
+            ab3fa3c0b08c3d99fdd25c6b3a2e6e8655a5ce09d1b0f4a75ea891fd50b70ccb
+          download_model tiger tiger-guard-content-moderation-small 588909aede38da44a3480724b581003a433c78d0 \
+            333fb58f398768b45eacd289d8470f8cd81a85ce5a3d348fc91eae5d232cf2e9
+
+          npx --yes @bytecodealliance/jco@1.43.0 componentize "$source_dir/actions/js-examples/patronus-block.js" \
+            --wit "$source_dir/features/evaluator/wit/evaluator.wit" \
+            --world-name evaluator-action --disable all -o "$assets/patronus-block.wasm"
+          {
+            echo "PATRONUS_WOLF_DIR=$assets/wolf"
+            echo "PATRONUS_TIGER_DIR=$assets/tiger"
+            echo "PATRONUS_PROCESSOR=$assets/patronus-block.wasm"
+            echo "ORT_DYLIB_PATH=$assets/onnxruntime-linux-x64-1.24.4/lib/libonnxruntime.so"
+          } >> "$GITHUB_ENV"
+
       - name: Install OPA 1.21.1
         if: env.OPA_CAPABLE == 'true'
         run: |
