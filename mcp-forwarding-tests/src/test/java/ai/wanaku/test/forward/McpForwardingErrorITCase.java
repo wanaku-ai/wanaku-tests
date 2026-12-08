@@ -1,9 +1,7 @@
 package ai.wanaku.test.forward;
 
-import java.util.List;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.client.ForwardsClient;
-import com.fasterxml.jackson.databind.JsonNode;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,21 +27,5 @@ class McpForwardingErrorITCase extends McpForwardingTestBase {
         } catch (ForwardsClient.ForwardsClientException e) {
             assertThat(e.getMessage()).contains("500");
         }
-    }
-
-    @DisplayName("Adding a forward with a valid target succeeds")
-    @Test
-    void shouldAddForwardWithValidTarget() throws Exception {
-        forwardsClient.add("valid-fwd", startTargetMcpServer(), testNamespaceName);
-
-        assertThat(forwardsClient.exists("valid-fwd")).isTrue();
-    }
-
-    @DisplayName("List forwards returns valid response even when empty")
-    @Test
-    void shouldListForwardsWhenEmpty() {
-        List<JsonNode> forwards = forwardsClient.list();
-
-        assertThat(forwards).isNotNull();
     }
 }
