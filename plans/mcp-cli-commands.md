@@ -521,10 +521,13 @@ fi
 
 ### Test 2.3: Call a tool without its required argument
 
+The Wanaku Server validates the arguments against the registered input schema before it forwards the call. The
+server rejects the call, and the upstream MCP server does not receive it.
+
 ```bash run
 OUTPUT=$(wanaku mcp tool --uri "${MCP_URI}" --no-auth --name restartService --plain 2>&1)
 EXIT_CODE=$?
-if [ "${EXIT_CODE}" -eq 1 ] && echo "${OUTPUT}" | grep -q "Missing required argument: serverId"; then
+if [ "${EXIT_CODE}" -eq 1 ] && echo "${OUTPUT}" | grep -q "tool arguments do not match the registered input schema"; then
   echo "PASS [2.3]: missing 'serverId' rejected"
 else
   echo "FAIL [2.3]: exit ${EXIT_CODE}, output: ${OUTPUT}"
