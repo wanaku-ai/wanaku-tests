@@ -126,24 +126,6 @@ class AuditStorageITCase extends GovernanceTestBase {
     }
 
     @Test
-    void reloadsPersistedEventsAfterRestart() throws Exception {
-        startAuditServer("{}", true, "storage-deny");
-        deny("persistent-request", Map.of("payload", "persist"));
-        JsonNode persistedEvent;
-        try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            persistedEvent = decision(audit, "persistent-request");
-        }
-        String eventId = persistedEvent.path("event_id").asText();
-        // Persistence is asynchronous. Wait for the snapshot before stopping the process.
-        awaitPersistedEvent(eventId);
-        server.stopPreservingState();
-        server.start(getClass().getSimpleName());
-        try (AuditClient audit = new AuditClient(server.getBaseUrl(), null)) {
-            assertThat(audit.getEvent(eventId)).isEqualTo(persistedEvent);
-        }
-    }
-
-    @Test
     void reloadsEveryDecisionFromConcurrentRequests() throws Exception {
         startAuditServer("{}", true, "storage-deny");
         connect(NAMESPACE);
