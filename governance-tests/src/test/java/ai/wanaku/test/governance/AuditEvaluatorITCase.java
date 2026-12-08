@@ -12,6 +12,7 @@ import ai.wanaku.test.WanakuTestConstants;
 import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.config.TestConfiguration;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
@@ -107,8 +108,13 @@ class AuditEvaluatorITCase extends GovernanceTestBase {
             JsonNode noMatch = AuditRequests.event(audit, "eval-no-match-225", "wanaku_evaluator");
             assertThat(noMatch.path("policy_revision").asText()).isEqualTo(secondRevision);
             assertThat(noMatch.path("decision").asText()).isEqualTo("allow");
-            assertThat(noMatch.path("attributes").path("evaluation_status").asText())
-                    .isEqualTo("no_match");
+            assertThat(noMatch.path("reason_code").asText()).isEqualTo("evaluator_no_match");
+            JsonNode noMatchAttributes = noMatch.path("attributes");
+            assertThat(noMatchAttributes.path("evaluation_status").asText()).isEqualTo("no_match");
+            assertThat(noMatchAttributes.path("no_match")).isEqualTo(BooleanNode.TRUE);
+            assertThat(noMatchAttributes.path("failure")).isEqualTo(BooleanNode.FALSE);
+            assertThat(noMatchAttributes.path("would_be_action").asText()).isEqualTo("pass");
+            assertThat(noMatchAttributes.path("effective_action").asText()).isEqualTo("pass");
             assertThat(llmStub.getCallCount()).isEqualTo(evaluations);
 
             String activationPath = "/api/v1/evaluators/revisions/" + firstRevision + "/activate";

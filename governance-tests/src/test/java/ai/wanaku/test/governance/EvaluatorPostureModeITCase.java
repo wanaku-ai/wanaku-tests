@@ -14,6 +14,7 @@ import ai.wanaku.test.client.EvaluatorClient;
 import ai.wanaku.test.client.NamespaceClient;
 import ai.wanaku.test.config.TestConfiguration;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
@@ -115,11 +116,15 @@ class EvaluatorPostureModeITCase extends GovernanceTestBase {
             assertThat(attributes.path("audit_level").asText()).isEqualTo(auditLevel);
             assertThat(attributes.path("evaluation_status").asText()).isEqualTo(evaluationStatus);
             assertThat(attributes.path("effective_action").asText()).isEqualTo(forwarded == 0 ? "block" : "pass");
+            assertThat(attributes.path("skipped")).isEqualTo(BooleanNode.valueOf(wouldBeAction == null));
+            assertThat(attributes.path("failure")).isEqualTo(BooleanNode.FALSE);
+            assertThat(attributes.path("no_match")).isEqualTo(BooleanNode.FALSE);
+            assertThat(attributes.path("side_effects_suppressed"))
+                    .isEqualTo(BooleanNode.valueOf("audit".equals(mode) && wouldBeAction != null));
             if (wouldBeAction == null) {
                 assertThat(attributes.path("would_be_action").isNull())
                         .as("A skipped evaluation must not invent a would-be decision: %s", attributes)
                         .isTrue();
-                assertThat(attributes.path("skipped").asBoolean()).isTrue();
             } else {
                 assertThat(attributes.path("would_be_action").asText()).isEqualTo(wouldBeAction);
             }
