@@ -97,6 +97,34 @@ class WasmToolHandlerITCase extends GovernanceTestBase {
     }
 
     @Test
+    void validatesMultipleOfExactlyBeyondDoublePrecision() throws Exception {
+        long divisor = 9_007_199_254_740_993L;
+        JsonNode expected = MAPPER.readTree("{\"content\":[]}");
+        String name = "exact-multiple";
+        ObjectNode handler = definition(name, WasmHandlerFixtures.result(components, name, expected));
+        ObjectNode schema = handler.withObject("/tool/inputSchema");
+        schema.putArray("required").add("value");
+        schema.putObject("properties").putObject("value").put("type", "integer").put("multipleOf", divisor);
+        activate(handler);
+
+        try (RawMcpClient client = connectRaw(NAMESPACE)) {
+            // The divisor and its lower neighbor round to the same double.
+            JsonNode rejected = call(client, name, MAPPER.createObjectNode().put("value", divisor - 1));
+            assertThat(rejected.has("result")).as("Response: %s", rejected).isFalse();
+            assertThat(rejected.path("error").path("code").asInt())
+                    .as("Response: %s", rejected)
+                    .isEqualTo(-32602);
+            assertThat(rejected.path("error").path("message").asText()).contains("input schema");
+
+            for (long multiple : new long[] {0, divisor, 2 * divisor}) {
+                assertThat(success(call(client, name, MAPPER.createObjectNode().put("value", multiple))))
+                        .as("Result for multiple %d", multiple)
+                        .isEqualTo(expected);
+            }
+        }
+    }
+
+    @Test
     void dispatchPreservesTypedArgumentsAndToolErrors() throws Exception {
         ObjectNode proxy = proxy("proxy", NAMESPACE, TARGET);
         ObjectNode errorProxy = proxy("error-proxy", NAMESPACE, "capture_error_tool");
