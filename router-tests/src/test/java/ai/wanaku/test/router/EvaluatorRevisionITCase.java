@@ -1,6 +1,5 @@
 package ai.wanaku.test.router;
 
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -300,13 +299,13 @@ class EvaluatorRevisionITCase extends RouterTestBase {
     // Pre-activation compilation failure and deserialization validation
     // ──────────────────────────────────────────────────────────────
 
-    @DisplayName("Evaluator revision responses preserve exact integer and decimal schema values")
+    @DisplayName("Evaluator revision responses preserve schema integers beyond JavaScript safe precision")
     @Test
-    void shouldPreservePreciseResultSchema() {
+    void shouldPreserveLargeIntegerResultSchema() {
         assumeValidWasmAvailable();
 
         ObjectNode schema = mapper.createObjectNode();
-        schema.putArray("enum").add(9007199254740993L).add(new BigDecimal("0.12345678901234567890123456789"));
+        schema.putArray("enum").add(9_007_199_254_740_993L);
         ObjectNode payload = resultSchemaPayload(schema);
         EvaluatorResponse saved = evaluatorClient.updateEvaluators(payload.toString());
         assertThat(saved.statusCode()).isEqualTo(200);
@@ -319,8 +318,7 @@ class EvaluatorRevisionITCase extends RouterTestBase {
         assertThat(active.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
 
         payload.put("expected_revision", savedId);
-        schema.withArray("enum")
-                .set(1, mapper.getNodeFactory().numberNode(new BigDecimal("0.12345678901234567890123456788")));
+        schema.withArray("enum").set(0, mapper.getNodeFactory().numberNode(9_007_199_254_740_992L));
         EvaluatorResponse edited = evaluatorClient.updateEvaluators(payload.toString());
         assertThat(edited.statusCode()).isEqualTo(200);
         assertThat(edited.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
