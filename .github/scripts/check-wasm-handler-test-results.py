@@ -10,6 +10,7 @@ from defusedxml.common import DefusedXmlException
 
 EXPECTED = {
     "returnsCompleteResultsAndListsRuntimeTools",
+    "validatesMultipleOfExactlyBeyondDoublePrecision",
     "dispatchPreservesTypedArgumentsAndToolErrors",
     "dispatchUsesTargetCredentialWithoutExposingIt",
     "targetPolicyDenialPreventsInvocation",
