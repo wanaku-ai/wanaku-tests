@@ -1,5 +1,6 @@
 package ai.wanaku.test.router;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -299,6 +300,103 @@ class EvaluatorRevisionITCase extends RouterTestBase {
     // Pre-activation compilation failure and deserialization validation
     // ──────────────────────────────────────────────────────────────
 
+    @DisplayName("Evaluator revision responses preserve exact integer and decimal schema values")
+    @Test
+    void shouldPreservePreciseResultSchema() {
+        assumeValidWasmAvailable();
+
+        ObjectNode schema = mapper.createObjectNode();
+        schema.putArray("enum").add(9007199254740993L).add(new BigDecimal("0.12345678901234567890123456789"));
+        ObjectNode payload = resultSchemaPayload(schema);
+        EvaluatorResponse saved = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+        long savedId = saved.body().at("/revision/id").asLong();
+
+        EvaluatorResponse active = evaluatorClient.getActiveRevision();
+        assertThat(active.statusCode()).isEqualTo(200);
+        assertThat(active.body().at("/revision/id").asLong()).isEqualTo(savedId);
+        assertThat(active.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+
+        payload.put("expected_revision", savedId);
+        schema.withArray("enum")
+                .set(1, mapper.getNodeFactory().numberNode(new BigDecimal("0.12345678901234567890123456788")));
+        EvaluatorResponse edited = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(edited.statusCode()).isEqualTo(200);
+        assertThat(edited.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+        assertThat(edited.body().at("/revision/checksum").asText())
+                .isNotEqualTo(saved.body().at("/revision/checksum").asText());
+
+        EvaluatorResponse historical = evaluatorClient.getRevision(savedId);
+        assertThat(historical.statusCode()).isEqualTo(200);
+        assertThat(historical.body().at("/revision/status").asText()).isEqualTo("superseded");
+        assertThat(historical.body().at("/evaluators/0/engine/result_schema"))
+                .isEqualTo(saved.body().at("/evaluators/0/engine/result_schema"));
+    }
+
+    @DisplayName("A false result schema persists until a revision clears it")
+    @Test
+    void shouldStoreAndClearBooleanResultSchema() {
+        assumeValidWasmAvailable();
+
+        JsonNode schema = mapper.getNodeFactory().booleanNode(false);
+        ObjectNode payload = resultSchemaPayload(schema);
+        EvaluatorResponse saved = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(saved.statusCode()).isEqualTo(200);
+        long savedId = saved.body().at("/revision/id").asLong();
+
+        EvaluatorResponse active = evaluatorClient.getActiveRevision();
+        assertThat(active.statusCode()).isEqualTo(200);
+        assertThat(active.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+
+        payload.put("expected_revision", savedId);
+        ((ObjectNode) payload.at("/evaluators/0/engine")).remove("result_schema");
+        EvaluatorResponse cleared = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(cleared.statusCode()).isEqualTo(200);
+
+        EvaluatorResponse reloaded = evaluatorClient.getActiveRevision();
+        assertThat(reloaded.statusCode()).isEqualTo(200);
+        assertThat(reloaded.body().at("/revision/id")).isEqualTo(cleared.body().at("/revision/id"));
+        assertThat(reloaded.body().at("/evaluators/0/engine").hasNonNull("result_schema"))
+                .isFalse();
+
+        EvaluatorResponse historical = evaluatorClient.getRevision(savedId);
+        assertThat(historical.statusCode()).isEqualTo(200);
+        assertThat(historical.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+    }
+
+    @DisplayName("Invalid and stale result schema edits leave the active revision intact")
+    @Test
+    void shouldKeepActiveSchemaWhenUpdateIsRejected() {
+        assumeValidWasmAvailable();
+
+        ObjectNode schema = mapper.createObjectNode().put("type", "object");
+        ObjectNode payload = resultSchemaPayload(schema);
+        EvaluatorResponse original = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(original.statusCode()).isEqualTo(200);
+        payload.put("expected_revision", original.body().at("/revision/id").asLong());
+
+        schema.put("additionalProperties", false);
+        EvaluatorResponse concurrent = evaluatorClient.updateEvaluators(payload.toString());
+        assertThat(concurrent.statusCode()).isEqualTo(200);
+        long concurrentId = concurrent.body().at("/revision/id").asLong();
+        ObjectNode engine = (ObjectNode) payload.at("/evaluators/0/engine");
+
+        engine.put("result_schema", true);
+        assertThat(evaluatorClient.updateEvaluators(payload.toString()).statusCode())
+                .isEqualTo(409);
+
+        payload.put("expected_revision", concurrentId);
+        engine.set("result_schema", mapper.createObjectNode().put("type", "invalid-type"));
+        assertThat(evaluatorClient.updateEvaluators(payload.toString()).statusCode())
+                .isEqualTo(422);
+
+        EvaluatorResponse active = evaluatorClient.getActiveRevision();
+        assertThat(active.statusCode()).isEqualTo(200);
+        assertThat(active.body().at("/revision/id").asLong()).isEqualTo(concurrentId);
+        assertThat(active.body().at("/evaluators/0/engine/result_schema")).isEqualTo(schema);
+    }
+
     @DisplayName("Update with non-existent WASM processor returns 422 Unprocessable Entity")
     @Test
     void shouldRejectUpdateWhenWasmCompilationFails() {
@@ -466,6 +564,14 @@ class EvaluatorRevisionITCase extends RouterTestBase {
         ArrayNode evaluators = root.putArray("evaluators");
         evaluators.add(createEvaluatorNode(evaluatorName));
         return root.toString();
+    }
+
+    private ObjectNode resultSchemaPayload(JsonNode schema) {
+        ObjectNode evaluator = createEvaluatorNode("result-schema-eval");
+        ((ObjectNode) evaluator.get("engine")).set("result_schema", schema);
+        ObjectNode payload = mapper.createObjectNode();
+        payload.putArray("evaluators").add(evaluator);
+        return payload;
     }
 
     /**
