@@ -288,6 +288,11 @@ jobs:
           echo '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747  onnxruntime.tgz' | sha256sum --check
           tar -xzf onnxruntime.tgz
 
+          if grep -Fq '"/patronus/downloads"' "$source_dir/features/evaluator/src/routes.rs" &&
+              test -f "$source_dir/features/evaluator/src/engines/patronus/install.rs"; then
+            echo "PATRONUS_INSTALL_CAPABLE=true" >> "$GITHUB_ENV"
+          fi
+
           download_model() {
             local directory="$1" repository="$2" revision="$3" digest="$4"
             local url="https://huggingface.co/patronus-studio/$repository/resolve/$revision"
@@ -357,6 +362,7 @@ jobs:
       - name: Run integration tests
         env:
           CLI_PATH: ${{ steps.cli.outputs.path }}
+          WANAKU_PATRONUS_DOWNLOADS_ENABLED: 'false'
         run: |
           SERVER_BIN="$(pwd)/source/wanaku/target/debug/wanaku-server"
           CIC_JAR=$(find source/camel-integration-capability -name "*-jar-with-dependencies.jar" -path "*/target/*" | head -1)
@@ -413,6 +419,17 @@ jobs:
       - name: Require OPA test execution
         if: always() && env.OPA_CAPABLE == 'true'
         run: python3 .github/scripts/check-opa-test-results.py governance-tests/target/failsafe-reports
+
+      - name: Require Patronus installer test execution
+        if: always() && env.PATRONUS_INSTALL_CAPABLE == 'true'
+        run: |
+          revision="$(git -C source/wanaku rev-parse HEAD)"
+          if python3 .github/scripts/check-patronus-installer-result.py governance-tests/target/failsafe-reports; then
+            echo "Patronus router installer passed against Wanaku \`$revision\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Patronus router installer did not pass against Wanaku \`$revision\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Require WASM tool handler test execution
         if: always() && env.WASM_HANDLERS_CAPABLE == 'true'

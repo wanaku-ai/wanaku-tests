@@ -47,7 +47,16 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
     void classifiesRequestsAndKeepsVerifiedSessionsAcrossRevisionChanges() throws Exception {
         Path wolfAssets = requiredPath("PATRONUS_WOLF_DIR");
         Path tigerAssets = requiredPath("PATRONUS_TIGER_DIR");
-        Path wolfAlias = Files.createSymbolicLink(temporaryDirectory.resolve("wolf"), wolfAssets);
+        Path wolfDirectory = Files.createDirectory(temporaryDirectory.resolve("wolf-assets"));
+        Path wolfModel =
+                Files.createSymbolicLink(wolfDirectory.resolve("model.onnx"), wolfAssets.resolve("model.onnx"));
+        Path wolfTokenizer =
+                Files.createSymbolicLink(wolfDirectory.resolve("tokenizer.json"), wolfAssets.resolve("tokenizer.json"));
+        Path originalWolfAlias = Files.createSymbolicLink(temporaryDirectory.resolve("wolf"), wolfDirectory);
+        boolean canonicalAliasesSupported = "true".equals(System.getenv("PATRONUS_INSTALL_CAPABLE"));
+        Path alternateWolfAlias = canonicalAliasesSupported
+                ? Files.createSymbolicLink(temporaryDirectory.resolve("wolf-alias"), wolfDirectory)
+                : originalWolfAlias;
         Path processor = temporaryDirectory.resolve("classification.wat");
         try (var fixture = PatronusEvaluatorITCase.class.getResourceAsStream("/patronus/classification.wat")) {
             assertThat(fixture).as("Patronus classification processor fixture").isNotNull();
@@ -65,7 +74,7 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
         ObjectNode config = MAPPER.createObjectNode();
         var definitions = config.putArray("evaluators");
         ObjectNode wolf = definitions.addObject();
-        addEvaluator(wolf, WOLF, wolfAlias, processor);
+        addEvaluator(wolf, WOLF, originalWolfAlias, processor);
         ObjectNode tiger = definitions.addObject();
         addEvaluator(tiger, TIGER, tigerAssets, processor);
         ObjectNode wolfEngine = (ObjectNode) wolf.path("engine");
@@ -95,8 +104,8 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
             wolfEngine.put("model_dir", tigerAssets.toString());
             tigerEngine.put("model_dir", wolfAssets.toString());
             assertRejected(evaluators, config);
-            wolfEngine.put("model_dir", wolfAlias.toString());
-            tigerEngine.put("model_dir", wolfAlias.toString());
+            wolfEngine.put("model_dir", originalWolfAlias.toString());
+            tigerEngine.put("model_dir", alternateWolfAlias.toString());
             assertRejected(evaluators, config);
             tigerEngine.put("model_dir", tigerAssets.toString());
             assertThat(revisionId(evaluators.getActiveRevision())).isEqualTo(initialRevision);
@@ -109,20 +118,32 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
             }
             assertBlocked(call(http, WOLF, "after-rejected-updates", INJECTION), "INJECTION");
 
-            // A reload through this path would now fail. The provisioned assets are untouched.
-            Files.delete(wolfAlias);
+            long revisionBeforeEdit = initialRevision;
+            if (canonicalAliasesSupported) {
+                // Both aliases still resolve, but reuse is required because the fixture files are gone.
+                Files.delete(wolfModel);
+                Files.delete(wolfTokenizer);
+                wolfEngine.put("model_dir", alternateWolfAlias.toString());
+                config.put("expected_revision", initialRevision);
+                revisionBeforeEdit = revisionId(evaluators.updateEvaluators(config.toString()));
+                assertThat(revisionBeforeEdit).isNotEqualTo(initialRevision);
+                assertBlocked(call(http, WOLF, "after-alias-change", INJECTION), "INJECTION");
+            }
+
+            // An edit and rollback can still use the session after the active path disappears.
+            Files.delete(alternateWolfAlias);
             wolfEngine.put("threshold", 1.0);
-            config.put("expected_revision", initialRevision);
+            config.put("expected_revision", revisionBeforeEdit);
             long editedRevision = revisionId(evaluators.updateEvaluators(config.toString()));
-            assertThat(editedRevision).isNotEqualTo(initialRevision);
+            assertThat(editedRevision).isNotIn(initialRevision, revisionBeforeEdit);
             assertPassed(call(http, WOLF, "threshold-one", INJECTION));
 
             long rollbackRevision = revisionId(evaluators.activateRevision(
-                    initialRevision,
+                    revisionBeforeEdit,
                     MAPPER.createObjectNode()
                             .put("expected_revision", editedRevision)
                             .toString()));
-            assertThat(rollbackRevision).isNotIn(initialRevision, editedRevision);
+            assertThat(rollbackRevision).isNotIn(initialRevision, revisionBeforeEdit, editedRevision);
             assertBlocked(call(http, WOLF, "after-rollback", INJECTION), "INJECTION");
             assertThat(captureCounts().toolCalls()).isEqualTo(4);
         }
