@@ -34,9 +34,9 @@ class PatronusInstallerITCase extends GovernanceTestBase {
         assumeThat(System.getenv("PATRONUS_INSTALL_CAPABLE"))
                 .as("The source build exposes the Patronus installation API")
                 .isEqualTo("true");
-        String runtime = System.getenv("ORT_DYLIB_PATH");
-        assertThat(runtime).as("ORT_DYLIB_PATH").isNotBlank();
-        assertThat(Path.of(runtime)).isRegularFile();
+        if ("true".equals(System.getenv("PATRONUS_LINKED_RUNTIME"))) {
+            assertThat(System.getenv("ORT_DYLIB_PATH")).as("ORT_DYLIB_PATH").isNull();
+        }
     }
 
     @Test

@@ -282,11 +282,16 @@ jobs:
           assets="$(pwd)/artifacts/patronus"
           mkdir -p "$assets"
           cd "$assets"
-          curl --fail --location --retry 3 \
-            https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz \
-            --output onnxruntime.tgz
-          echo '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747  onnxruntime.tgz' | sha256sum --check
-          tar -xzf onnxruntime.tgz
+          if grep -Eq '^ort = .*"download-binaries"' "$source_dir/features/evaluator/Cargo.toml"; then
+            echo "PATRONUS_LINKED_RUNTIME=true" >> "$GITHUB_ENV"
+          else
+            curl --fail --location --retry 3 \
+              https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz \
+              --output onnxruntime.tgz
+            echo '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747  onnxruntime.tgz' | sha256sum --check
+            tar -xzf onnxruntime.tgz
+            echo "ORT_DYLIB_PATH=$assets/onnxruntime-linux-x64-1.24.4/lib/libonnxruntime.so" >> "$GITHUB_ENV"
+          fi
 
           if grep -Fq '"/patronus/downloads"' "$source_dir/features/evaluator/src/routes.rs" &&
               test -f "$source_dir/features/evaluator/src/engines/patronus/install.rs"; then
@@ -311,7 +316,6 @@ jobs:
           {
             echo "PATRONUS_WOLF_DIR=$assets/wolf"
             echo "PATRONUS_TIGER_DIR=$assets/tiger"
-            echo "ORT_DYLIB_PATH=$assets/onnxruntime-linux-x64-1.24.4/lib/libonnxruntime.so"
           } >> "$GITHUB_ENV"
 
       - name: Install OPA 1.21.1
@@ -364,6 +368,9 @@ jobs:
           CLI_PATH: ${{ steps.cli.outputs.path }}
           WANAKU_PATRONUS_DOWNLOADS_ENABLED: 'false'
         run: |
+          if [ "${PATRONUS_LINKED_RUNTIME:-}" = true ]; then
+            unset ORT_DYLIB_PATH
+          fi
           SERVER_BIN="$(pwd)/source/wanaku/target/debug/wanaku-server"
           CIC_JAR=$(find source/camel-integration-capability -name "*-jar-with-dependencies.jar" -path "*/target/*" | head -1)
 

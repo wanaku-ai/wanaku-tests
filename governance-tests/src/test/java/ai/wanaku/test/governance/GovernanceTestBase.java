@@ -176,6 +176,7 @@ abstract class GovernanceTestBase {
         TestConfiguration config = builder.build();
         server = new WanakuServerManager(config);
         server.prepare();
+        configureServerProcess(server);
         configurePipeline(server.getPipelineConfigFile());
         server.setLogContext("wanaku-server", getClass().getSimpleName(), "governed-server");
         server.start(getClass().getSimpleName());
@@ -183,6 +184,9 @@ abstract class GovernanceTestBase {
 
     /** Allows a scenario to supply additional bootstrap configuration before starting Wanaku. */
     protected void configureGovernedServer(TestConfiguration.Builder builder) {}
+
+    /** Allows a scenario to configure the server process before startup. */
+    protected void configureServerProcess(WanakuServerManager server) {}
 
     /** Allows a scenario to customize the generated pipeline before startup. */
     protected void configurePipeline(Path pipeline) throws IOException {}
