@@ -8,6 +8,7 @@ import ai.wanaku.test.client.AuditClient;
 import ai.wanaku.test.client.EvaluatorClient;
 import ai.wanaku.test.client.EvaluatorClient.EvaluatorResponse;
 import ai.wanaku.test.config.TestConfiguration;
+import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -32,7 +33,7 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
     @Override
     protected void checkAdditionalRequirements(TestConfiguration config) {
         if (System.getenv("PATRONUS_WOLF_DIR") == null) {
-            LOG.warn("Patronus integration requires the pinned models and ONNX Runtime");
+            LOG.warn("Patronus integration requires the pinned models");
         }
         assumeThat(System.getenv("PATRONUS_WOLF_DIR")).as("PATRONUS_WOLF_DIR").isNotBlank();
         for (String variable : new String[] {"PATRONUS_WOLF_DIR", "PATRONUS_TIGER_DIR"}) {
@@ -40,7 +41,15 @@ class PatronusEvaluatorITCase extends GovernanceTestBase {
             assertThat(directory.resolve("model.onnx")).isRegularFile();
             assertThat(directory.resolve("tokenizer.json")).isRegularFile();
         }
-        assertThat(requiredPath("ORT_DYLIB_PATH")).isRegularFile();
+    }
+
+    @Override
+    protected void configureServerProcess(WanakuServerManager server) {
+        if ("true".equals(System.getenv("PATRONUS_LINKED_RUNTIME"))) {
+            Path staleLibrary = temporaryDirectory.resolve("missing-onnxruntime.so");
+            assertThat(staleLibrary).doesNotExist();
+            server.addEnvironmentVariable("ORT_DYLIB_PATH", staleLibrary.toString());
+        }
     }
 
     @Test
