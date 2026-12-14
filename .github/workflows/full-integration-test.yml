@@ -464,6 +464,7 @@ jobs:
           if-no-files-found: ignore
 
   comment:
+    environment: integration-dispatch
     name: Post results to pull request
     needs: full-integration-test
     if: always() && inputs.pr_number != ''
