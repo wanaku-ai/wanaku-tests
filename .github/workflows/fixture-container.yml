@@ -22,6 +22,7 @@ env:
 
 jobs:
   build:
+    environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'publish' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +66,7 @@ jobs:
             -Dquarkus.jib.platforms="${{ matrix.platform }}"
 
   create-manifests:
+    environment: publish
     if: github.event_name != 'pull_request' && github.repository == 'wanaku-ai/wanaku-tests' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest

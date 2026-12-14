@@ -27,6 +27,7 @@ env:
 
 jobs:
   build:
+    environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'publish' || '' }}
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     strategy:
       fail-fast: false
@@ -84,6 +85,7 @@ jobs:
         run: docker push "$IMAGE_REF"
 
   create-manifests:
+    environment: publish
     if: github.event_name != 'pull_request' && github.repository == 'wanaku-ai/wanaku-tests' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
