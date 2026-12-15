@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +25,7 @@ import ai.wanaku.test.WanakuTestConstants;
 import ai.wanaku.test.client.ForwardsClient;
 import ai.wanaku.test.client.ForwardsClient.ForwardExistsException;
 import ai.wanaku.test.client.ForwardsClient.ForwardsClientException;
+import ai.wanaku.test.client.NamespaceClient;
 import ai.wanaku.test.client.RawMcpClient;
 import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -87,11 +89,40 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
 
     @Test
     void shouldAdvertiseNamespaceEndpointWithoutChangingRouting() throws Exception {
-        String base = getServerBaseUrl();
-        String endpoint = URI.create(base).getHost() + ":8081/" + testNamespaceName + "/mcp";
-        assertListedToolUri(base, "https", "https://" + endpoint);
-        assertListedToolUri(base, null, "http://" + endpoint);
-        assertPublishedInventory("previous", previous);
+        assumeThat(System.getProperty("wanaku.test.external.mgmt.port"))
+                .as("Requires a managed server")
+                .isNull();
+        var server = new WanakuServerManager(
+                config.toBuilder().persistenceEnabled(false).build()) {
+            @Override
+            protected void configureEnvironment(Map<String, String> environment) {
+                super.configureEnvironment(environment);
+                environment.remove("WANAKU_MCP_PUBLIC_URL");
+            }
+        };
+        try {
+            server.prepare();
+            server.start("fallback-mcp-url");
+            String base = "http://127.0.0.1:" + server.getHttpPort();
+            new NamespaceClient(base, null).create(testNamespaceName);
+            var forwards = new ForwardsClient(base, null);
+            forwards.add(FORWARD, address(previous), testNamespaceName);
+
+            String endpoint = "127.0.0.1:8081/" + testNamespaceName + "/mcp";
+            assertListedToolUri(base, "https", "https://" + endpoint);
+            assertListedToolUri(base, null, "http://" + endpoint);
+
+            assertThat(forwards.list())
+                    .filteredOn(entry -> FORWARD.equals(entry.path("name").asText()))
+                    .extracting(entry -> entry.path("address").asText())
+                    .containsExactly(address(previous));
+            try (var client = new RawMcpClient(server.getMcpBaseUrl() + "/" + testNamespaceName + "/mcp")) {
+                client.initialize();
+                assertThat(callProbe(client)).isEqualTo("previous");
+            }
+        } finally {
+            server.stop();
+        }
     }
 
     @Test
