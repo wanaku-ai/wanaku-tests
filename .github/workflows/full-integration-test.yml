@@ -226,6 +226,17 @@ jobs:
           # evaluator actions (via cargo-component) into actions/dist/.
           cargo build -p wanaku-feature-evaluator
           # Debug build: release optimizations make the server build too slow for CI.
+          # Older revisions cannot build a server without Patronus.
+          if grep -qE '^patronus[[:space:]]*=' server/Cargo.toml; then
+            tree=$(cargo tree -p wanaku-server --no-default-features -e normal,build --prefix none)
+            if grep -E '^(ort|ort-sys|tokenizers) ' <<< "$tree"; then
+              echo "::error::Unexpected Patronus dependency in the headless server"
+              exit 1
+            fi
+            cargo build -p wanaku-server --no-default-features
+            mv target/debug/wanaku-server target/debug/wanaku-server-no-patronus
+            echo "WANAKU_NO_PATRONUS_BINARY=$(pwd)/target/debug/wanaku-server-no-patronus" >> "$GITHUB_ENV"
+          fi
           cargo build --bin wanaku-server
           # Older revisions do not expose the external authorization embedding API.
           if [ -f types/src/authorization.rs ]; then
@@ -289,7 +300,8 @@ jobs:
           tar -xzf onnxruntime.tgz
 
           if grep -Fq '"/patronus/downloads"' "$source_dir/features/evaluator/src/routes.rs" &&
-              test -f "$source_dir/features/evaluator/src/engines/patronus/install.rs"; then
+              [[ -f "$source_dir/features/evaluator/src/engines/patronus/install.rs" ||
+                 -f "$source_dir/features/evaluator/src/engines/patronus/runtime/install.rs" ]]; then
             echo "PATRONUS_INSTALL_CAPABLE=true" >> "$GITHUB_ENV"
           fi
 
