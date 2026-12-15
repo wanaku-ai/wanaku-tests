@@ -219,6 +219,13 @@ jobs:
             mvn -B -DskipTests install -f source/wanaku-barn/pom.xml
           fi
 
+      - name: Check registry publication and tool enablement
+        working-directory: source/wanaku
+        run: |
+          # The Rust registry tests can pause reconnect publication and inspect the
+          # namespace mutex after the enablement snapshot and before replacement.
+          cargo test --locked -p wanaku-infra --lib registry::tests::
+
       - name: Build Wanaku Server (Rust)
         run: |
           cd source/wanaku

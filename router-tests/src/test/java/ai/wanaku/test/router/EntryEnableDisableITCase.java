@@ -9,9 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.managers.MockMcpServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -99,8 +96,8 @@ class EntryEnableDisableITCase extends RouterTestBase {
     }
 
     @ParameterizedTest(name = "Tool enabled={0}, management update {1} refresh")
-    @CsvSource({"false,before", "true,before", "false,after", "true,after", "false,alongside", "true,alongside"})
-    void shouldRetainToolEnablementAcrossPublication(boolean enabled, String order) throws Exception {
+    @CsvSource({"false,before", "true,before", "false,after", "true,after"})
+    void shouldRetainToolEnablementAcrossForwardRefresh(boolean enabled, String order) throws Exception {
         String name = "restartService";
         if (enabled) {
             assertUpdatedEntry("tools", name, false, getEntry("tools", name));
@@ -113,24 +110,9 @@ class EntryEnableDisableITCase extends RouterTestBase {
         }
         assertMcpVisibility("tools", name, !enabled);
         JsonNode original = getEntry("tools", name);
-        if ("alongside".equals(order)) {
-            // Only the Rust registry test can pause publication inside the namespace lock.
-            var start = new CyclicBarrier(2);
-            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                var refresh = executor.submit(() -> {
-                    start.await(5, TimeUnit.SECONDS);
-                    forwardsClient.refresh(FORWARD_NAME);
-                    return null;
-                });
-                start.await(5, TimeUnit.SECONDS);
-                assertUpdatedEntry("tools", name, enabled, original);
-                refresh.get(30, TimeUnit.SECONDS);
-            }
-        } else {
-            assertUpdatedEntry("tools", name, enabled, original);
-            if ("before".equals(order)) {
-                forwardsClient.refresh(FORWARD_NAME);
-            }
+        assertUpdatedEntry("tools", name, enabled, original);
+        if ("before".equals(order)) {
+            forwardsClient.refresh(FORWARD_NAME);
         }
 
         assertManagementRetainsEntry("tools", name, enabled);
