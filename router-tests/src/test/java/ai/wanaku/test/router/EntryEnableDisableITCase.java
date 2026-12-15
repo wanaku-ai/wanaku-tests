@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.managers.MockMcpServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
@@ -91,6 +96,49 @@ class EntryEnableDisableITCase extends RouterTestBase {
     @DisplayName("Disable and re-enable a discovered tool without deleting it")
     void shouldToggleToolVisibilityAndInvocation() throws Exception {
         verifyToggleLifecycle("tools", "restartService");
+    }
+
+    @ParameterizedTest(name = "Tool enabled={0}, management update {1} refresh")
+    @CsvSource({"false,before", "true,before", "false,after", "true,after", "false,alongside", "true,alongside"})
+    void shouldRetainToolEnablementAcrossPublication(boolean enabled, String order) throws Exception {
+        String name = "restartService";
+        if (enabled) {
+            assertUpdatedEntry("tools", name, false, getEntry("tools", name));
+        }
+        assertManagementRetainsEntry("tools", name, !enabled);
+
+        if ("after".equals(order)) {
+            forwardsClient.refresh(FORWARD_NAME);
+            assertManagementRetainsEntry("tools", name, !enabled);
+        }
+        JsonNode original = getEntry("tools", name);
+        if ("alongside".equals(order)) {
+            // Only the Rust registry test can pause publication inside the namespace lock.
+            var start = new CyclicBarrier(2);
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                var refresh = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    forwardsClient.refresh(FORWARD_NAME);
+                    return null;
+                });
+                start.await(5, TimeUnit.SECONDS);
+                assertUpdatedEntry("tools", name, enabled, original);
+                refresh.get(30, TimeUnit.SECONDS);
+            }
+        } else {
+            assertUpdatedEntry("tools", name, enabled, original);
+            if ("before".equals(order)) {
+                forwardsClient.refresh(FORWARD_NAME);
+            }
+        }
+
+        assertManagementRetainsEntry("tools", name, enabled);
+        assertMcpVisibility("tools", name, enabled);
+        if (enabled) {
+            assertMcpOperationSucceeds("tools");
+        } else {
+            assertMcpOperationRejected("tools");
+        }
     }
 
     @Test
