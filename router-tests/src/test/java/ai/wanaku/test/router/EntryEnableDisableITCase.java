@@ -111,6 +111,7 @@ class EntryEnableDisableITCase extends RouterTestBase {
             forwardsClient.refresh(FORWARD_NAME);
             assertManagementRetainsEntry("tools", name, !enabled);
         }
+        assertMcpVisibility("tools", name, !enabled);
         JsonNode original = getEntry("tools", name);
         if ("alongside".equals(order)) {
             // Only the Rust registry test can pause publication inside the namespace lock.
