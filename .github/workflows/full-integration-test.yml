@@ -233,6 +233,7 @@ jobs:
               echo "::error::Unexpected Patronus dependency in the headless server"
               exit 1
             fi
+            cargo test -p wanaku-feature-evaluator --no-default-features
             cargo build -p wanaku-server --no-default-features
             mv target/debug/wanaku-server target/debug/wanaku-server-no-patronus
             echo "WANAKU_NO_PATRONUS_BINARY=$(pwd)/target/debug/wanaku-server-no-patronus" >> "$GITHUB_ENV"
