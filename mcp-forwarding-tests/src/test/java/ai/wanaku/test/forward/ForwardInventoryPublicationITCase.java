@@ -21,9 +21,11 @@ import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 import io.quarkus.test.junit.QuarkusTest;
 import ai.wanaku.test.WanakuTestConstants;
+import ai.wanaku.test.client.ForwardsClient;
 import ai.wanaku.test.client.ForwardsClient.ForwardExistsException;
 import ai.wanaku.test.client.ForwardsClient.ForwardsClientException;
 import ai.wanaku.test.client.RawMcpClient;
+import ai.wanaku.test.managers.WanakuServerManager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -80,6 +82,55 @@ class ForwardInventoryPublicationITCase extends McpForwardingTestBase {
             if (previous != null) {
                 previous.stop(0);
             }
+        }
+    }
+
+    @Test
+    void shouldAdvertiseNamespaceEndpointWithoutChangingRouting() throws Exception {
+        String base = getServerBaseUrl();
+        String endpoint = URI.create(base).getHost() + ":8081/" + testNamespaceName + "/mcp";
+        assertListedToolUri(base, "https", "https://" + endpoint);
+        assertListedToolUri(base, null, "http://" + endpoint);
+        assertPublishedInventory("previous", previous);
+    }
+
+    @Test
+    void shouldPreferPublicMcpBaseForDefaultNamespace() throws Exception {
+        assumeThat(System.getProperty("wanaku.test.external.mgmt.port"))
+                .as("Requires a managed server")
+                .isNull();
+        String publicBase = "https://gateway.example:9443/proxy";
+        var server = new WanakuServerManager(
+                config.toBuilder().persistenceEnabled(false).build());
+        try {
+            server.prepare();
+            server.addEnvironmentVariable("WANAKU_MCP_PUBLIC_URL", publicBase);
+            server.start("public-mcp-url");
+            var forwards = new ForwardsClient(server.getBaseUrl(), null);
+            forwards.add(FORWARD, address(previous), "default");
+            assertListedToolUri(server.getBaseUrl(), "http", publicBase + "/default/mcp");
+        } finally {
+            server.stop();
+        }
+    }
+
+    private void assertListedToolUri(String base, String proto, String expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + WanakuTestConstants.TOOLS_PATH))
+                .timeout(Duration.ofSeconds(15));
+        if (proto != null) {
+            request.header("X-Forwarded-Proto", proto);
+        }
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+            JsonNode tools = MAPPER.readTree(response.body()).path("data");
+            assertThat(StreamSupport.stream(tools.spliterator(), false)
+                            .filter(tool ->
+                                    FORWARD.equals(tool.path("forwardId").asText()))
+                            .filter(tool ->
+                                    "conversion-tool".equals(tool.path("name").asText()))
+                            .map(tool -> tool.path("uri").asText()))
+                    .containsExactly(expected);
         }
     }
 
