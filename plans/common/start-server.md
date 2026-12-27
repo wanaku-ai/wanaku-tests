@@ -5,7 +5,7 @@ Reusable steps for building and starting Wanaku Server locally, with no authenti
 Wanaku Server is the Rust-based governed execution proxy from the
 [wanaku-ai/wanaku](https://github.com/wanaku-ai/wanaku) repository. It serves the MCP endpoint, the management API
 (tools, resources, prompts, namespaces, forwards) and the embedded admin UI. It replaces the Java router that earlier
-versions of these test plans started from this repository.
+versions of these test plans started.
 
 Only Wanaku Server is started here. Plans that need service catalogs, service templates or data stores must also
 start Wanaku Barn (see [start-barn.md](start-barn.md)). Plans that need tools must start an upstream MCP server and
@@ -231,7 +231,7 @@ fi
 
 ### Step 6: Verify the CLI can connect
 
-Use the CLI jar from this repository (see
+Use the CLI jar built from wanaku-barn (see
 [Write a test plan](../../docs/test-plans/write-a-test-plan.md#use-the-wanaku-cli-not-raw-api-clients)).
 Wanaku Server has no built-in authentication, so pass `--no-auth`.
 

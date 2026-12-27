@@ -16,7 +16,7 @@ cleanup phase of the plan.
 
 ## Prerequisites
 
-- Run the commands from the root of this repository (wanaku-barn).
+- Run the commands from the root of a [wanaku-barn](https://github.com/wanaku-ai/wanaku-barn) checkout.
 - Wanaku Barn started (see [start-barn.md](start-barn.md)). `WANAKU_BARN_URL` and `CLI_JAR` must be set.
 - Section D only: Wanaku Server started (see [start-server.md](start-server.md)), `WANAKU_SERVER_URL` and
   `WANAKU_MCP_BASE_URL` set, and the catalog served by a CIC runtime (see [start-cic.md](start-cic.md)).
