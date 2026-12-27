@@ -13,7 +13,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 
 - Java 21+
 - Maven 3.9+
-- This repository checked out, with the current directory at the repository root
+- A [wanaku-barn](https://github.com/wanaku-ai/wanaku-barn) checkout, with the current directory at its root
 - Wanaku Server started (see [start-server.md](start-server.md)) when the plan uses the Barn admin UI plugin or
   registers deployed catalogs with the server
 
@@ -21,7 +21,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `WANAKU_REPO_ROOT` | Path to this repository (wanaku-barn) | `.` |
+| `WANAKU_REPO_ROOT` | Path to the wanaku-barn repository root | `.` |
 | `WANAKU_BARN_PORT` | HTTP port of the Barn backend | `8180` |
 | `WANAKU_BARN_MCAST_PORT` | JGroups multicast port. Use a different value for each Barn on the same host, or the instances join one Infinispan cluster. | `46655` |
 | `WANAKU_BARN_HOME` | Wanaku home directory of Barn for this run (the store is in `${WANAKU_BARN_HOME}/barn`) | `$(mktemp -d)` |

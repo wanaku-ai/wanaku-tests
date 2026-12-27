@@ -2,7 +2,7 @@
 
 ## Overview
 
-This test plan verifies the authentication commands of the two CLIs from this repository:
+This test plan verifies the authentication commands of the two CLIs from the wanaku-barn repository:
 
 - `wanaku-keycloak-admin users` and `wanaku-keycloak-admin credentials`: one round trip for a Keycloak user (add, list,
   set-password, remove) and one for a service client (add, show, regenerate, remove). The unit tests in `wanaku-barn`
