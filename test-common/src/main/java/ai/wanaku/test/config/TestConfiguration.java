@@ -28,6 +28,7 @@ public class TestConfiguration {
     private final String mcpIntegrityRulesJson;
     private final String extraWanakuConfig;
     private final boolean persistenceEnabled;
+    private final String persistenceBackend;
     private final String llmConnectionUrl;
 
     private TestConfiguration(Builder builder) {
@@ -51,6 +52,7 @@ public class TestConfiguration {
         this.mcpIntegrityRulesJson = builder.mcpIntegrityRulesJson;
         this.extraWanakuConfig = builder.extraWanakuConfig;
         this.persistenceEnabled = builder.persistenceEnabled;
+        this.persistenceBackend = builder.persistenceBackend;
         this.llmConnectionUrl = builder.llmConnectionUrl;
     }
 
@@ -115,6 +117,7 @@ public class TestConfiguration {
                 .mcpIntegrityRulesJson(mcpIntegrityRulesJson)
                 .extraWanakuConfig(extraWanakuConfig)
                 .persistenceEnabled(persistenceEnabled)
+                .persistenceBackend(persistenceBackend)
                 .llmConnectionUrl(llmConnectionUrl);
     }
 
@@ -374,6 +377,14 @@ public class TestConfiguration {
     }
 
     /**
+     * Value of {@code WANAKU_PERSIST_BACKEND} when persistence is enabled. {@code null} leaves the
+     * variable unset, so that the server uses its own default.
+     */
+    public String getPersistenceBackend() {
+        return persistenceBackend;
+    }
+
+    /**
      * URL of the LLM connection written into the bootstrap config. Returns
      * {@link WanakuTestConstants#DEFAULT_LLM_CONNECTION_URL} when unset. Governance tests point this
      * at a deterministic in-JVM stub so evaluator decisions never reach an external LLM.
@@ -403,6 +414,7 @@ public class TestConfiguration {
         private String mcpIntegrityRulesJson;
         private String extraWanakuConfig;
         private boolean persistenceEnabled = true;
+        private String persistenceBackend = "file";
         private String llmConnectionUrl;
 
         public Builder serverBinaryPath(Path serverBinaryPath) {
@@ -502,6 +514,11 @@ public class TestConfiguration {
 
         public Builder persistenceEnabled(boolean persistenceEnabled) {
             this.persistenceEnabled = persistenceEnabled;
+            return this;
+        }
+
+        public Builder persistenceBackend(String persistenceBackend) {
+            this.persistenceBackend = persistenceBackend;
             return this;
         }
 

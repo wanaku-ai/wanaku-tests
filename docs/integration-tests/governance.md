@@ -29,13 +29,14 @@ mvn -DskipTests package -f fixtures/governance-capture-server/pom.xml
 ## Run the audit tests
 
 ```bash
-mvn verify -pl governance-tests -am -Dit.test='Audit*ITCase' -Dfailsafe.failIfNoSpecifiedTests=false \
+mvn verify -pl governance-tests -am -Dit.test='*Audit*ITCase' -Dfailsafe.failIfNoSpecifiedTests=false \
   -Dwanaku.test.server.binary=/path/to/wanaku/target/debug/wanaku-server \
   -Dwanaku.test.evaluator.wasm=/path/to/wanaku/actions/dist/safety_review_action.wasm
 ```
 
 The audit tests cover decision and administrative events, query filters, redaction, retention, durability across a
-restart, and storage failures that do not stop the traffic.
+restart, and storage failures that do not stop the traffic. `RedbAuditStorageITCase` tests batched writes,
+retention and redaction with the `redb` backend.
 
 ## Run the action-policy lifecycle test
 
