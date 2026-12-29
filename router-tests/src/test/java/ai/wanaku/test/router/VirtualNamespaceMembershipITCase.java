@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -200,7 +201,7 @@ class VirtualNamespaceMembershipITCase {
                         members: [%s]
                     """
                             .formatted(invalidMember));
-            assertInvalidDefinitionNotExposed(expectedMembershipError("rejected-aggregate", invalidMember), false);
+            assertStartupRejected(expectedMembershipError("rejected-aggregate", invalidMember));
             server.stop();
         }
     }
@@ -211,15 +212,13 @@ class VirtualNamespaceMembershipITCase {
     void shouldRejectInvalidRestoredMembership() throws Exception {
         for (String invalidMember : List.of("unknown-member", "other-virtual", "rejected-aggregate")) {
             prepareServer(null);
-            Files.writeString(
-                    server.getPersistDirectory().resolve("registry.json"),
-                    mapper.writeValueAsString(Map.of(
-                            "namespaces",
-                            List.of(
-                                    Map.of("name", "member-a"),
-                                    Map.of("name", "other-virtual", "members", List.of("member-a")),
-                                    Map.of("name", "rejected-aggregate", "members", List.of(invalidMember))))));
-            assertInvalidDefinitionNotExposed(expectedMembershipError("rejected-aggregate", invalidMember), true);
+            String snapshot = mapper.writeValueAsString(Map.of(
+                    "namespaces",
+                    List.of(
+                            Map.of("name", "member-a"),
+                            Map.of("name", "other-virtual", "members", List.of("member-a")),
+                            Map.of("name", "rejected-aggregate", "members", List.of(invalidMember)))));
+            assertSnapshotRejected(snapshot, expectedMembershipError("rejected-aggregate", invalidMember));
             server.stop();
         }
     }
@@ -248,26 +247,13 @@ class VirtualNamespaceMembershipITCase {
             var entry = new HashMap<>(kind.getValue());
             entry.put("name", "probe");
             entry.put("namespace", "aggregate");
-            Files.writeString(
-                    server.getPersistDirectory().resolve("registry.json"),
-                    mapper.writeValueAsString(Map.of(
-                            "namespaces",
-                            List.of(
-                                    Map.of("name", "member-a"),
-                                    Map.of("name", "aggregate", "members", List.of("member-a"))),
-                            kind.getKey(),
-                            List.of(entry))));
+            String snapshot = mapper.writeValueAsString(Map.of(
+                    "namespaces",
+                    List.of(Map.of("name", "member-a"), Map.of("name", "aggregate", "members", List.of("member-a"))),
+                    kind.getKey(),
+                    List.of(entry)));
 
-            server.start("virtual-namespace-snapshot-owner-" + kind.getKey());
-            assertThat(Files.readString(server.getLogFile().toPath()))
-                    .as("snapshot rejection for %s", kind.getKey())
-                    .contains("virtual namespace aggregate cannot own entries");
-            HttpResponse<String> listed = request("GET", NAMESPACES, null);
-            assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
-            assertThat(data(listed))
-                    .as("registry after rejecting snapshot with %s", kind.getKey())
-                    .extracting(namespace -> namespace.path("name").asText())
-                    .containsExactly("default");
+            assertSnapshotRejected(snapshot, "virtual namespace aggregate cannot own entries");
             server.stop();
         }
     }
@@ -293,39 +279,19 @@ class VirtualNamespaceMembershipITCase {
                 : "member must be an existing concrete namespace: " + invalidMember;
     }
 
-    private void assertInvalidDefinitionNotExposed(String expectedError, boolean restoredSnapshot) throws Exception {
-        try {
-            server.start("virtual-namespace-invalid-definition");
-        } catch (IllegalStateException rejectedStartup) {
-            // Rejecting the whole load or excluding the invalid definition are both valid.
-            // Require a relevant diagnostic so an unrelated startup failure cannot pass.
-            String diagnostic = Files.readString(server.getLogFile().toPath());
-            assertThat(diagnostic)
-                    .as("Startup must report the membership validation failure: %s", rejectedStartup.getMessage())
-                    .contains(expectedError);
-            return;
-        }
-        assertThat(request("GET", NAMESPACES + "/rejected-aggregate", null).statusCode())
-                .isEqualTo(404);
-        String diagnostic = Files.readString(server.getLogFile().toPath());
-        if (restoredSnapshot && diagnostic.contains("invalid persisted namespace graph; snapshot was not loaded")) {
-            // Rejecting the whole snapshot is intentional: no seeded row may leak into the live registry.
-            assertThat(diagnostic).contains(expectedError);
-            HttpResponse<String> listed = request("GET", NAMESPACES, null);
-            assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
-            assertThat(data(listed))
-                    .extracting(entry -> entry.path("name").asText())
-                    .containsExactly("default");
-            HttpResponse<String> baseline = request("GET", NAMESPACES + "/default", null);
-            assertThat(baseline.statusCode()).as(baseline.body()).isEqualTo(200);
-            assertThat(data(baseline).hasNonNull("members")).isFalse();
-        } else {
-            // A loader that excludes only the invalid definition must retain the valid input rows.
-            HttpResponse<String> concrete = request("GET", NAMESPACES + "/member-a", null);
-            assertThat(concrete.statusCode()).as(concrete.body()).isEqualTo(200);
-            assertThat(data(concrete).hasNonNull("members")).isFalse();
-            assertMembers("other-virtual", "member-a");
-        }
+    /** An invalid snapshot stops startup and stays unchanged, so that an operator can repair it. */
+    private void assertSnapshotRejected(String snapshot, String expectedError) throws Exception {
+        Path registry = server.getPersistDirectory().resolve("registry.json");
+        Files.writeString(registry, snapshot);
+        assertStartupRejected(expectedError);
+        assertThat(registry).hasContent(snapshot);
+    }
+
+    private void assertStartupRejected(String expectedError) throws Exception {
+        int exitCode = server.startExpectingExit("virtual-namespace-invalid-definition", Duration.ofSeconds(30));
+        String log = Files.readString(server.getLogFile().toPath());
+        assertThat(exitCode).as("Exit code. Log:%n%s", log).isNotZero();
+        assertThat(log).contains(expectedError);
     }
 
     private void startServer(String namespaceConfig) throws Exception {
