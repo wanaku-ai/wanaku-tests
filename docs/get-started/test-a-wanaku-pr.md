@@ -2,7 +2,7 @@
 
 This tutorial runs the integration tests for your pull request in wanaku-ai/wanaku, reads the results, and
 reproduces a failure on your machine. You need write access to wanaku-ai/wanaku to start a run with a comment. Without
-it, a maintainer starts the run for you.
+it, the run starts automatically when the pull request is not a draft.
 
 ## 1. Request the tests
 
@@ -15,7 +15,7 @@ Open your pull request in wanaku-ai/wanaku and add this comment:
 **Result:** an "eyes" reaction appears on your comment. The `Dispatch Integration Tests` workflow of wanaku-ai/wanaku
 starts the `Full Integration Test (From Source)` workflow in wanaku-tests.
 
-A pull request that is not a draft also starts a run automatically, after a maintainer approves it. See
+A pull request that is not a draft also starts a run automatically, with no approval. See
 [Run in GitHub CI](../integration-tests/run-in-github-ci.md#test-a-wanaku-pull-request).
 
 ## 2. Read the results comment

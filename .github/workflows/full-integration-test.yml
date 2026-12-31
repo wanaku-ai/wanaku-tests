@@ -72,6 +72,12 @@ jobs:
       BARN_BRANCH: ${{ inputs.barn_branch }}
       PR_NUMBER: ${{ inputs.pr_number }}
       SOURCE_REPO: ${{ inputs.source_repo }}
+      # Pull requests from forks start this workflow automatically. Their code must not write the caches that
+      # later runs on main restore, so a run with any source outside wanaku-ai only restores caches.
+      TRUSTED_SOURCES: >-
+        ${{ startsWith(inputs.wanaku_repo, 'wanaku-ai/') && startsWith(inputs.sdk_repo, 'wanaku-ai/')
+        && startsWith(inputs.cic_repo, 'wanaku-ai/') && startsWith(inputs.wsr_repo, 'wanaku-ai/')
+        && startsWith(inputs.barn_repo, 'wanaku-ai/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -83,7 +89,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: maven
+          cache: ${{ env.TRUSTED_SOURCES == 'true' && 'maven' || '' }}
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -126,6 +132,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Cache Cargo registry
+        if: env.TRUSTED_SOURCES == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -136,7 +143,28 @@ jobs:
             cargo-registry-
 
       - name: Cache Rust target directory
+        if: env.TRUSTED_SOURCES == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: source/wanaku/target
+          key: cargo-target-${{ runner.os }}-${{ hashFiles('source/wanaku/Cargo.lock') }}
+          restore-keys: |
+            cargo-target-${{ runner.os }}-
+
+      - name: Restore Cargo registry
+        if: env.TRUSTED_SOURCES != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('source/wanaku/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-
+
+      - name: Restore Rust target directory
+        if: env.TRUSTED_SOURCES != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: source/wanaku/target
           key: cargo-target-${{ runner.os }}-${{ hashFiles('source/wanaku/Cargo.lock') }}
