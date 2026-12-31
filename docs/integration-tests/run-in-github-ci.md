@@ -11,14 +11,18 @@ The `Dispatch Integration Tests` workflow of wanaku-ai/wanaku
 starts the tests for a pull request in two ways:
 
 - **Automatic.** When a pull request to `main` or to a release branch (for example `0.3.x`) opens, gets new commits,
-  or becomes ready for review, the workflow waits for a maintainer to approve the `integration-tests` environment.
-  Then it starts the tests. Draft pull requests and changes to Markdown or `docs/` only do not start a run.
+  or becomes ready for review, the workflow starts the tests. No approval is necessary. This also applies to pull
+  requests from forks. Draft pull requests and changes to Markdown or `docs/` only do not start a run.
 - **On request.** Add a comment that contains `/wanaku-integration-tests` to the pull request. You must have write
   access to wanaku-ai/wanaku. The workflow adds an "eyes" reaction to your comment when it starts the tests.
 
 In both cases, the workflow runs `full-integration-test.yml` from the `main` branch of this repository. It builds the
 Wanaku Server from the head branch of the pull request (also from a fork), and the other components from their
 `main` branches. A new request for the same pull request cancels an earlier request that has not started the tests yet.
+
+The run that builds the pull request code gets no secrets and a read-only token. When a component comes from a
+repository outside wanaku-ai, for example a fork, the run reads the Maven and Cargo caches but does not write them.
+Only the `Post results to pull request` job uses the GitHub App key, and it does not run code from the pull request.
 
 ## Read the results
 
