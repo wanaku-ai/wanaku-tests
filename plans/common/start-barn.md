@@ -13,7 +13,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 
 - Java 21+
 - Maven 3.9+
-- This repository checked out, with the current directory at the repository root
+- A [wanaku-barn](https://github.com/wanaku-ai/wanaku-barn) checkout, with the current directory at its root
 - Wanaku Server started (see [start-server.md](start-server.md)) when the plan uses the Barn admin UI plugin or
   registers deployed catalogs with the server
 
@@ -21,7 +21,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `WANAKU_REPO_ROOT` | Path to this repository (wanaku-barn) | `.` |
+| `WANAKU_REPO_ROOT` | Path to the wanaku-barn repository root | `.` |
 | `WANAKU_BARN_PORT` | HTTP port of the Barn backend | `8180` |
 | `WANAKU_BARN_MCAST_PORT` | JGroups multicast port. Use a different value for each Barn on the same host, or the instances join one Infinispan cluster. | `46655` |
 | `WANAKU_BARN_HOME` | Wanaku home directory of Barn for this run (the store is in `${WANAKU_BARN_HOME}/barn`) | `$(mktemp -d)` |
@@ -33,7 +33,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 | `VERSION` | Wanaku Barn version string from the build |
 | `CLI_JAR` | Path to the CLI JAR |
 | `BARN_JAR` | Path to the Barn backend runner JAR |
-| `WANAKU_BARN_URL` | Barn base URL (`http://localhost:8180`). Use it as `--host` for `service`, `data-store` and `backup` commands. |
+| `WANAKU_BARN_URL` | Barn base URL (`http://localhost:8180`). Use it as `--host` with `--direct-access` for `service`, `data-store` and `backup` commands. |
 | `WANAKU_BARN_PID` | PID of the background Barn process |
 
 ## Phase 1: Start Wanaku Barn Locally
@@ -127,7 +127,7 @@ done
 Run this block as a separate `bash` script, not in the shared session.
 
 ```bash
-java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --no-auth --plain
+java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain
 EXIT_CODE=$?
 if [ "${EXIT_CODE}" -eq 0 ]; then
   echo "PASS: CLI can connect to Wanaku Barn"
