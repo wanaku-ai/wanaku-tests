@@ -194,7 +194,7 @@ DUP=$(grep -l "^catalog.name=${TEMPLATE_NAME}$" "${TEMPLATE_BASE_DIR}"/*/index.p
 
 ```bash run
 OUTPUT=$(java -jar "${CLI_JAR}" service validate --template --path="${TEMPLATE_DIR}" \
-  --host "${WANAKU_BARN_URL}" --no-auth --plain 2>&1)
+  --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain 2>&1)
 EXIT_CODE=$?
 echo "${OUTPUT}"
 [ "${EXIT_CODE}" -eq 0 ] && echo "${OUTPUT}" | grep -q "Service template '${TEMPLATE_NAME}' is valid" \
@@ -211,7 +211,7 @@ echo "${OUTPUT}"
 ### Test B.1: The CLI lists the template
 
 ```bash run
-OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --no-auth --plain 2>&1)
+OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain 2>&1)
 echo "${OUTPUT}" | grep -q "^${TEMPLATE_NAME}[[:space:]]" \
   && echo "PASS: template list contains ${TEMPLATE_NAME}" || echo "FAIL: ${TEMPLATE_NAME} not in template list"
 ```
@@ -224,7 +224,7 @@ echo "${OUTPUT}" | grep -q "^${TEMPLATE_NAME}[[:space:]]" \
 ### Test B.2: The search finds the template
 
 ```bash run
-OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --no-auth --plain \
+OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --search "${TEMPLATE_SEARCH}" 2>&1)
 echo "${OUTPUT}" | grep -q "^${TEMPLATE_NAME}[[:space:]]" \
   && echo "PASS: search '${TEMPLATE_SEARCH}' finds ${TEMPLATE_NAME}" || echo "FAIL: search did not find ${TEMPLATE_NAME}"
@@ -238,7 +238,7 @@ echo "${OUTPUT}" | grep -q "^${TEMPLATE_NAME}[[:space:]]" \
 ### Test B.3: A search for an unrelated term does not find the template (negative)
 
 ```bash run
-OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --no-auth --plain \
+OUTPUT=$(java -jar "${CLI_JAR}" service template list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --search "zzz-nonexistent-zzz" 2>&1)
 echo "${OUTPUT}" | grep -q "${TEMPLATE_NAME}" \
   && echo "FAIL: unrelated search returned ${TEMPLATE_NAME}" \
@@ -297,7 +297,7 @@ Run this block as a separate `bash` script, not in the shared session.
 
 ```bash
 [ -s "${TEMPLATE_PROPS_FILE}" ] || { echo "FAIL: ${TEMPLATE_PROPS_FILE} is empty"; exit 1; }
-OUTPUT=$(java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --no-auth --plain \
+OUTPUT=$(java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name "${TEMPLATE_NAME}" \
   --properties-from "${TEMPLATE_PROPS_FILE}" \
   --service-name "${TEMPLATE_CATALOG}" 2>&1)
@@ -316,7 +316,7 @@ echo "${OUTPUT}"
 ### Test C.2: The catalog is in the catalog list
 
 ```bash run
-java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --no-auth --plain 2>&1 \
+java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain 2>&1 \
   | grep -q "^${TEMPLATE_CATALOG}[[:space:]]" \
   && echo "PASS: ${TEMPLATE_CATALOG} is in the catalog list" || echo "FAIL: ${TEMPLATE_CATALOG} not in the catalog list"
 ```
@@ -335,7 +335,7 @@ key keeps its `{{placeholder}}`.
 Run this block as a separate `bash` script, not in the shared session.
 
 ```bash
-java -jar "${CLI_JAR}" service versions download --host "${WANAKU_BARN_URL}" --no-auth --plain \
+java -jar "${CLI_JAR}" service versions download --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name "${TEMPLATE_CATALOG}" --version 1 --output "${TEMPLATE_WORK_DIR}/catalog-v1.zip" > /dev/null 2>&1 \
   && echo "PASS: version 1 downloaded" || { echo "FAIL: cannot download version 1"; exit 1; }
 
@@ -372,10 +372,10 @@ done
 ### Test C.4: A second instantiation creates a new version
 
 ```bash run
-java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --no-auth --plain \
+java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name "${TEMPLATE_NAME}" --properties-from "${TEMPLATE_PROPS_FILE}" \
   --service-name "${TEMPLATE_CATALOG}" > /dev/null 2>&1 \
-  && java -jar "${CLI_JAR}" service versions download --host "${WANAKU_BARN_URL}" --no-auth --plain \
+  && java -jar "${CLI_JAR}" service versions download --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
     --name "${TEMPLATE_CATALOG}" --version 2 --output "${TEMPLATE_WORK_DIR}/catalog-v2.zip" > /dev/null 2>&1 \
   && echo "PASS: second instantiation created version 2" || echo "FAIL: version 2 not created"
 ```
@@ -388,7 +388,7 @@ java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" 
 ### Test C.5: Instantiation of an unknown template fails (negative)
 
 ```bash run
-OUTPUT=$(java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --no-auth --plain \
+OUTPUT=$(java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name does-not-exist-99999 --property key=value 2>&1)
 EXIT_CODE=$?
 [ "${EXIT_CODE}" -ne 0 ] && echo "${OUTPUT}" | grep -q "does not exist" \
@@ -409,7 +409,7 @@ HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${WANAKU_BARN_URL}/a
 ### Test C.6: An invalid service name is rejected (negative)
 
 ```bash run
-java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --no-auth --plain \
+java -jar "${CLI_JAR}" service template instantiate --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name "${TEMPLATE_NAME}" --properties-from "${TEMPLATE_PROPS_FILE}" \
   --service-name "invalid name/../x" > /dev/null 2>&1
 [ $? -ne 0 ] && echo "PASS: invalid service name rejected" || echo "FAIL: invalid service name accepted"
@@ -491,9 +491,9 @@ or instantiation with the same name returns HTTP 409 until you run `wanaku servi
 run (see [start-barn.md](start-barn.md)) avoids this.
 
 ```bash run
-java -jar "${CLI_JAR}" service catalog remove --host "${WANAKU_BARN_URL}" --no-auth --plain \
+java -jar "${CLI_JAR}" service catalog remove --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain \
   --name "${TEMPLATE_CATALOG}" > /dev/null 2>&1 || true
-java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --no-auth --plain 2>&1 \
+java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain 2>&1 \
   | grep -q "^${TEMPLATE_CATALOG}[[:space:]]" \
   && echo "FAIL: ${TEMPLATE_CATALOG} is still listed" || echo "PASS: ${TEMPLATE_CATALOG} removed"
 rm -rf "${TEMPLATE_WORK_DIR}"

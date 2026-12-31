@@ -139,7 +139,7 @@ Use these common procedures:
 Point each CLI command at the component that owns the API:
 
 - `tools`, `resources`, `prompts`, `namespaces`, `forwards`: `--host "${WANAKU_SERVER_URL}"`
-- `service`, `data-store`, `backup`: `--host "${WANAKU_BARN_URL}"`
+- `service`, `data-store`, `backup`: `--host "${WANAKU_BARN_URL}" --direct-access`
 - `mcp`: `--uri "${WANAKU_MCP_BASE_URL}/<namespace>/mcp"`
 
 Keep these differences from the Java router in mind:
