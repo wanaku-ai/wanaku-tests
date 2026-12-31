@@ -33,7 +33,7 @@ Barn does not enforce authentication and does not serve MCP. There is no OIDC re
 | `VERSION` | Wanaku Barn version string from the build |
 | `CLI_JAR` | Path to the CLI JAR |
 | `BARN_JAR` | Path to the Barn backend runner JAR |
-| `WANAKU_BARN_URL` | Barn base URL (`http://localhost:8180`). Use it as `--host` for `service`, `data-store` and `backup` commands. |
+| `WANAKU_BARN_URL` | Barn base URL (`http://localhost:8180`). Use it as `--host` with `--direct-access` for `service`, `data-store` and `backup` commands. |
 | `WANAKU_BARN_PID` | PID of the background Barn process |
 
 ## Phase 1: Start Wanaku Barn Locally
@@ -127,7 +127,7 @@ done
 Run this block as a separate `bash` script, not in the shared session.
 
 ```bash
-java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --no-auth --plain
+java -jar "${CLI_JAR}" service catalog list --host "${WANAKU_BARN_URL}" --direct-access --no-auth --plain
 EXIT_CODE=$?
 if [ "${EXIT_CODE}" -eq 0 ]; then
   echo "PASS: CLI can connect to Wanaku Barn"
