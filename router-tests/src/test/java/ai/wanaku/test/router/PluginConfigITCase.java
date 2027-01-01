@@ -113,12 +113,12 @@ class PluginConfigITCase extends PersistenceTestBase {
     }
 
     @Test
-    @DisplayName("The startup log shows the address of the admin UI")
+    @DisplayName("The startup log shows an admin UI address that a browser can open, not the wildcard listen address")
     void shouldLogTheAdminUiAddressAtStartup() throws Exception {
         startServerWithYamlMappings("none");
 
         assertThat(Files.readString(server.getLogFile().toPath()))
-                .contains("Wanaku admin UI available at http://0.0.0.0:" + server.getHttpPort());
+                .contains("Wanaku admin UI available at http://127.0.0.1:" + server.getHttpPort() + "/admin/");
     }
 
     private void startServerWithYamlMappings(String backend) throws Exception {
