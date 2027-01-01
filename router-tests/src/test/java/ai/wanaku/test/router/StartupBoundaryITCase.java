@@ -189,11 +189,10 @@ class StartupBoundaryITCase {
         server.addEnvironmentVariable(exposedVariable, exposed);
         String listener = EMBEDDED_LISTENERS.get(exposedVariable);
 
-        String refusal = refusedStartupMessage("startup-boundary-embedded-" + listener);
-        assertThat(refusal).contains(listener + " (" + exposed + ")");
         // The message names only the exposed listener. The embedded pipeline queues its log, so the
-        // warnings can be lost when the server exits.
-        assertThat(refusal).containsOnlyOnce("0.0.0.0:");
+        // warnings can be lost, or mixed with the message, when the server exits.
+        assertThat(refusedStartupMessage("startup-boundary-embedded-" + listener))
+                .contains(UNDECLARED_BOUNDARY + ": " + listener + " (" + exposed + "). ");
     }
 
     @Test

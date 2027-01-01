@@ -32,13 +32,7 @@ To run one class, see [Run the tests](run-locally.md#run-the-tests).
 ## Persistence tests
 
 `PersistenceBackendITCase` tests the selection of the backend, recovery after SIGKILL, failed writes, concurrent
-changes and invalid stores. `RedbImportITCase` runs the offline importer. It looks for the importer at
-`examples/wanaku-import`, next to the server binary. If the importer is not there, the import tests skip. Build it in
-the Wanaku checkout:
-
-```bash
-cargo build -p wanaku-server --example wanaku-import
-```
+changes and invalid stores. `RedbImportITCase` runs the offline importer, `wanaku-server import`.
 
 ## Next steps
 
