@@ -137,6 +137,31 @@ class GovernanceOpenApiITCase extends RouterTestBase {
         }
     }
 
+    @Test
+    void shouldDocumentEvaluatorMetricsAndAuditFilters() {
+        var auditEvents = paths.required("/api/v1/audit/events").required("get");
+        var evaluator = queryParameter(auditEvents, "evaluator");
+        assertThat(evaluator.path("required").asBoolean()).isFalse();
+        assertThat(evaluator.at("/schema/type").asText()).isEqualTo("string");
+        var failure = queryParameter(auditEvents, "failure");
+        assertThat(failure.path("required").asBoolean()).isFalse();
+        assertThat(failure.at("/schema/type").asText()).isEqualTo("boolean");
+        assertObjects(auditEvents.required("responses"), "200", "400");
+
+        assertObjects(schemas.required("MetricsSnapshot").required("properties"), "collected_since");
+        assertObjects(schemas.required("WasmSnapshot").required("properties"), "executions", "failures", "not_found");
+    }
+
+    private static JsonNode queryParameter(JsonNode operation, String name) {
+        for (var parameter : operation.required("parameters")) {
+            if (name.equals(parameter.path("name").asText())
+                    && "query".equals(parameter.path("in").asText())) {
+                return parameter;
+            }
+        }
+        throw new AssertionError("OpenAPI query parameter is missing: " + name);
+    }
+
     private static JsonNode requestSchema(JsonNode body) {
         return body.required("content").required("application/json").required("schema");
     }
