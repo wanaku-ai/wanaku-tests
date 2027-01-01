@@ -2,6 +2,7 @@ package ai.wanaku.test.router;
 
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,23 @@ class PluginConfigITCase extends PersistenceTestBase {
         Files.createDirectory(server.getPersistDirectory().resolve("plugins-config.json.tmp"));
         assertStatus(saveServices(Map.of("chat", SAVED_CHAT)), 500);
         assertThat(configuredServices(PLUGIN_CONFIG)).isEqualTo(yamlServices);
+    }
+
+    @Test
+    @DisplayName("An unreadable saved configuration is an error, and a save does not replace it")
+    void shouldReportAnErrorWhenTheSavedConfigurationCannotBeRead() throws Exception {
+        startServerWithYamlMappings("file");
+        assertStatus(saveServices(Map.of("chat", SAVED_CHAT)), 200);
+        Path store = server.getPersistDirectory().resolve("plugins-config.json");
+        String saved = Files.readString(store);
+
+        Files.writeString(store, "{");
+        assertStatus(request("GET", PLUGIN_CONFIG, null), 500);
+        assertStatus(saveServices(Map.of("extra", SAVED_EXTRA)), 500);
+        assertThat(store).hasContent("{");
+
+        Files.writeString(store, saved);
+        assertThat(configuredServices(PLUGIN_CONFIG)).isEqualTo(Map.of("chat", SAVED_CHAT));
     }
 
     @Test
