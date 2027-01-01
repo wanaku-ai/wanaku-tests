@@ -320,9 +320,11 @@ jobs:
           echo '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747  onnxruntime.tgz' | sha256sum --check
           tar -xzf onnxruntime.tgz
 
-          if grep -Fq '"/patronus/downloads"' "$source_dir/features/evaluator/src/routes.rs" &&
-              test -f "$source_dir/features/evaluator/src/engines/patronus/install.rs"; then
+          if grep -Fq '"/patronus/downloads"' "$source_dir/features/evaluator/src/routes.rs"; then
             echo "PATRONUS_INSTALL_CAPABLE=true" >> "$GITHUB_ENV"
+          fi
+          if grep -Fq '"/patronus/install"' "$source_dir/features/evaluator/src/routes.rs"; then
+            echo "PATRONUS_INSTALL_PROGRESS_CAPABLE=true" >> "$GITHUB_ENV"
           fi
 
           download_model() {
@@ -456,12 +458,16 @@ jobs:
         if: always() && env.PATRONUS_INSTALL_CAPABLE == 'true'
         run: |
           revision="$(git -C source/wanaku rev-parse HEAD)"
-          if python3 .github/scripts/check-patronus-installer-result.py governance-tests/target/failsafe-reports; then
+          if python3 .github/scripts/check-patronus-installer-result.py governance-tests/target/failsafe-reports PatronusInstallerITCase; then
             echo "Patronus router installer passed against Wanaku \`$revision\`." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Patronus router installer did not pass against Wanaku \`$revision\`." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+      - name: Require Patronus install progress test execution
+        if: always() && env.PATRONUS_INSTALL_PROGRESS_CAPABLE == 'true'
+        run: python3 .github/scripts/check-patronus-installer-result.py governance-tests/target/failsafe-reports PatronusInstallProgressITCase
 
       - name: Require WASM tool handler test execution
         if: always() && env.WASM_HANDLERS_CAPABLE == 'true'
