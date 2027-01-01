@@ -19,7 +19,9 @@ entry_point="$bin_dir/wanaku-evaluator-authorization-server.rs"
 (set -o noclobber; > "$entry_point")
 trap 'rm -f -- "$entry_point"' EXIT
 
-sed 's/App::build(\&settings, resources)/App::build_with_filters(\&settings, resources, test_namespace_grants::register)/' "$main" > "$entry_point"
+# The copy is one directory below main.rs, so its private module needs an explicit path.
+sed -e 's|^mod import;$|#[path = "../import.rs"]\nmod import;|' \
+    -e 's/App::build(\&settings, resources)/App::build_with_filters(\&settings, resources, test_namespace_grants::register)/' "$main" > "$entry_point"
 cat "$fixture_dir/adapter.rs" >> "$entry_point"
 
 cargo build --locked --bin wanaku-evaluator-authorization-server
