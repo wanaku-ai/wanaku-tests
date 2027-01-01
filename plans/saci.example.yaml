@@ -36,7 +36,7 @@ environments:
   wanaku-local-existing:
     description: Tests a Wanaku instance running on the host
     parameters:
-      # Run it like this: podman run -p 28180:8080 -p 28181:8081 quay.io/wanaku/wanaku-server:latest
+      # Run it like this: podman run -e WANAKU_AUTH_BOUNDARY=public_unauthenticated_dev -p 28180:8080 -p 28181:8081 quay.io/wanaku/wanaku-server:latest
       WANAKU_SERVER_URL: http://host.docker.internal:28180
       WANAKU_MCP_BASE_URL: http://host.docker.internal:28181
       WANAKU_SERVER_MODE: existing

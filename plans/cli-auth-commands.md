@@ -1396,6 +1396,11 @@ Use steps 1 to 4 of the
 (`deploy/auth/README.md` in the `wanaku-ai/wanaku` repository). Do not do its step 3 (create a user). Step 1.3 of this
 plan creates the test user.
 
+The management proxy accepts only users with the `wanaku-admin` realm role, and returns HTTP 403 to other users. After
+step 1.3, grant this role to `WANAKU_TEST_USER` with the command in "Grant the administrator role" of the same guide.
+Do this before Phase 5, because a token contains only the roles from the time of its issue.
+To check the role requirement itself, run `deploy/auth/test-deployment.sh` from the `wanaku-ai/wanaku` checkout.
+
 Export the Keycloak admin credentials and the `wanaku-mcp-router` client secret of your Compose deployment before
 you run the plan. The plan does not contain default values for them. Use the values that the Compose project uses
 (`KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` and `WANAKU_MCPROUTER_SECRET`). Do not commit them.

@@ -28,10 +28,14 @@ register it as a forward (see [start-test-mcp-server.md](start-test-mcp-server.m
 | `WANAKU_SERVER_DATA_DIR` | Directory for the registry snapshot of this run | `$(mktemp -d)` |
 | `WANAKU_SERVER_LOG` | Log file of the server process | `${WANAKU_SERVER_DATA_DIR}/wanaku-server.log` |
 
-The MCP listener port (`8081`) comes from the embedded pipeline configuration. It is not configurable with an
-environment variable. Do not run two local servers on the same host at the same time.
+The MCP listener port (`8081`) comes from the embedded pipeline configuration. This procedure does not change it, so do
+not run two local servers on the same host at the same time.
+
+All listeners bind to loopback. Wanaku Server refuses to start when a listener binds to another address and
+`WANAKU_AUTH_BOUNDARY` is not `trusted_proxy` or `public_unauthenticated_dev`.
+
 A file passed with `--pipeline-config` replaces the embedded pipeline configuration completely. The environment
-overrides for the A2A listener, the CORS origin and the inference upstream then do not apply.
+overrides for the listeners, the CORS origin and the inference upstream then do not apply.
 
 ## Output variables
 
@@ -161,7 +165,7 @@ export WANAKU_SERVER_LOG="${WANAKU_SERVER_LOG:-${WANAKU_SERVER_DATA_DIR}/wanaku-
 export WANAKU_SERVER_URL="http://localhost:${WANAKU_SERVER_MGMT_PORT}"
 export WANAKU_MCP_BASE_URL="http://localhost:8081"
 
-WANAKU_MGMT_LISTEN="0.0.0.0:${WANAKU_SERVER_MGMT_PORT}" \
+WANAKU_MGMT_LISTEN="127.0.0.1:${WANAKU_SERVER_MGMT_PORT}" \
 WANAKU_PERSIST_BACKEND=file \
 WANAKU_PERSIST_PATH="${WANAKU_SERVER_DATA_DIR}" \
   "${WANAKU_SERVER_BIN}" ${WANAKU_SERVER_CONFIG:+--wanaku-config "${WANAKU_SERVER_CONFIG}"} \
