@@ -65,7 +65,10 @@ public class WanakuServerManager extends ProcessManager {
         LOG.debug("Wanaku server prepared with management port {} and MCP port {}", mgmtPort, mcpPort);
 
         addEnvironmentVariable("WANAKU_MGMT_LISTEN", "0.0.0.0:" + mgmtPort);
-        addEnvironmentVariable("WANAKU_PERSIST_BACKEND", config.isPersistenceEnabled() ? "file" : "none");
+        String persistenceBackend = config.isPersistenceEnabled() ? config.getPersistenceBackend() : "none";
+        if (persistenceBackend != null) {
+            addEnvironmentVariable("WANAKU_PERSIST_BACKEND", persistenceBackend);
+        }
 
         // Header forwarding is default-deny (wanaku-ai/wanaku#873): the server forwards a request
         // header to downstream MCP servers only when it appears in this allowlist. Left unset, the
@@ -164,6 +167,21 @@ public class WanakuServerManager extends ProcessManager {
     }
 
     /**
+     * Kills a managed server with SIGKILL, without deleting its configuration or persisted state.
+     *
+     * <p>This is intended for crash recovery tests. The server cannot flush pending writes, so only
+     * the state that it committed before the kill can survive.
+     */
+    public void killPreservingState() throws InterruptedException {
+        if (external) {
+            throw new IllegalStateException("Cannot kill an externally managed Wanaku server");
+        }
+        process.destroyForcibly().waitFor();
+        process = null;
+        state = ProcessState.STOPPED;
+    }
+
+    /**
      * Starts the server for a configuration that it must reject at startup, and waits for the process
      * to exit. Call {@link #prepare()} first and {@link #stop()} after to remove the generated files.
      *
@@ -189,7 +207,7 @@ public class WanakuServerManager extends ProcessManager {
         return mgmtPort;
     }
 
-    /** Managed file-persistence directory shared by the independent revision stores. */
+    /** Managed persistence directory shared by the registry, audit and revision stores. */
     public Path getPersistDirectory() {
         return persistDir;
     }
