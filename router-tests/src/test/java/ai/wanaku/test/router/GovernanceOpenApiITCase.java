@@ -93,7 +93,7 @@ class GovernanceOpenApiITCase extends RouterTestBase {
         assertObjects(update.required("responses"), "200", "400", "404", "409", "413", "503");
         assertObjects(delete.required("responses"), "200", "404", "503");
         for (var operation : new JsonNode[] {create, update}) {
-            assertThat(requestSchema(operation.required("requestBody"))
+            assertThat(jsonSchema(operation.required("requestBody"))
                             .required("$ref")
                             .asText())
                     .isEqualTo("#/components/schemas/CredentialBinding");
@@ -129,7 +129,7 @@ class GovernanceOpenApiITCase extends RouterTestBase {
             assertThat(body.has("required"))
                     .as("%s declares a required flag", path)
                     .isFalse();
-            var schema = requestSchema(body);
+            var schema = jsonSchema(body);
             assertThat(schema.path("$ref").asText())
                     .as("%s body schema reference", path)
                     .startsWith("#/components/schemas/");
@@ -137,8 +137,28 @@ class GovernanceOpenApiITCase extends RouterTestBase {
         }
     }
 
-    private static JsonNode requestSchema(JsonNode body) {
-        return body.required("content").required("application/json").required("schema");
+    @Test
+    void shouldDocumentPluginConfigurationReadAndReplace() {
+        var configuration = paths.required("/api/v1/plugins/{id}/config");
+        assertObjects(configuration, "get", "put");
+        assertThat(jsonSchema(configuration
+                                .required("get")
+                                .required("responses")
+                                .required("200"))
+                        .required("$ref")
+                        .asText())
+                .isEqualTo("#/components/schemas/WanakuResponse_PluginConfigResponse");
+        assertThat(schemas.required("PluginConfigResponse")
+                        .required("properties")
+                        .required("services")
+                        .required("additionalProperties")
+                        .required("$ref")
+                        .asText())
+                .isEqualTo("#/components/schemas/PluginServiceTarget");
+    }
+
+    private static JsonNode jsonSchema(JsonNode content) {
+        return content.required("content").required("application/json").required("schema");
     }
 
     private static void assertObjects(JsonNode container, String... names) {
