@@ -95,8 +95,6 @@ The workflow clones each component at its branch, then:
 1. Builds the Capabilities Java SDK, the Semantic Router, Wanaku Barn (which supplies the `wanaku` CLI) and the Camel
    Integration Capability with Maven.
 2. Builds the Wanaku Server debug binary (`cargo build --bin wanaku-server`) and the evaluator WASM actions.
-   When the Wanaku source has the offline redb importer (`server/src/import.rs`), it also builds the
-   `wanaku-import` example.
 3. Installs OPA 1.21.1, when the Wanaku source has the OPA evaluator action (`actions/opa-allow`).
 4. Builds the two fixtures: [`fixtures/test-mcp-server`](../../fixtures/test-mcp-server) and
    [`fixtures/governance-capture-server`](../../fixtures/governance-capture-server).
