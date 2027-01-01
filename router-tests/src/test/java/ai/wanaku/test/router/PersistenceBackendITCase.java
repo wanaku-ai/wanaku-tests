@@ -233,7 +233,7 @@ class PersistenceBackendITCase extends PersistenceTestBase {
                         "redb",
                         "action-policy-revisions.json",
                         "{\"revisions\":[],\"active_id\":null,\"next_id\":1}",
-                        "import JSON governance files with wanaku-import"));
+                        "import JSON governance files with `wanaku-server import`"));
     }
 
     @ParameterizedTest(name = "{0}")

@@ -105,6 +105,25 @@ mvn verify -pl governance-tests -am -Dit.test='Opa*ITCase' -Dfailsafe.failIfNoSp
 
 `wanaku.test.opa.wasm` is a different property from `wanaku.test.evaluator.wasm` (the safety review action).
 
+## Run the Patronus install progress tests
+
+`PatronusInstallProgressITCase` reads the progress of a Patronus model installation through the management API. It
+checks the idle state, a failed installation, the reuse of installed files, and the OpenAPI contract. One test
+downloads the pinned Wolf Defender files (598 MB) from Hugging Face. It closes the install request during the download
+and follows the progress to the result.
+
+Set `PATRONUS_WOLF_DIR` to a directory that contains the pinned `model.onnx` and `tokenizer.json` of Wolf Defender.
+
+```bash
+PATRONUS_INSTALL_PROGRESS_CAPABLE=true PATRONUS_WOLF_DIR=/path/to/wolf \
+  mvn verify -pl governance-tests -am -Dit.test='PatronusInstallProgressITCase' \
+  -Dfailsafe.failIfNoSpecifiedTests=false \
+  -Dwanaku.test.server.binary=/path/to/wanaku/target/debug/wanaku-server
+```
+
+The tests skip when `PATRONUS_INSTALL_PROGRESS_CAPABLE` is not `true`. The `full-integration-test` workflow sets it
+when the Wanaku source has the progress endpoint, and then requires every scenario to run and pass.
+
 ## Skips and failures
 
 A missing server binary, capture fixture or WASM action makes the tests skip. A configured path that is not valid,
