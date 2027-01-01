@@ -255,10 +255,6 @@ jobs:
           cargo build -p wanaku-feature-evaluator
           # Debug build: release optimizations make the server build too slow for CI.
           cargo build --bin wanaku-server
-          # The redb import tests run the offline importer. Older revisions do not include it.
-          if [ -f server/src/import.rs ]; then
-            cargo build -p wanaku-server --example wanaku-import
-          fi
           # Older revisions do not expose the external authorization embedding API.
           if [ -f types/src/authorization.rs ]; then
             bash ../../fixtures/evaluator-authorization-server/build.sh .
