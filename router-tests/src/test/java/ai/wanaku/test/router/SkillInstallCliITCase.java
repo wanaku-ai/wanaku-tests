@@ -118,7 +118,9 @@ class SkillInstallCliITCase {
         assertThat(result.getExitCode())
                 .as("CLI output: %s", result.getCombinedOutput())
                 .isEqualTo(1);
-        assertThat(result.getCombinedOutput()).contains("wanaku-service-catalogs", "already exists");
+        // The message names each directory to remove, and the option to install somewhere else.
+        assertThat(result.getCombinedOutput())
+                .contains("already installed", existingSkill.toString(), "Remove", "--to");
         // Every skill is checked before any is copied, so a refused install must leave nothing behind,
         // at any depth: not next to the existing skill, and not inside it.
         try (Stream<Path> entries = Files.walk(destination)) {

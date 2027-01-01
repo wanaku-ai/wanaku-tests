@@ -10,7 +10,7 @@ Each Maven module of this repository tests one area of Wanaku. All modules need 
 | `router-tests` | Namespaces, forwards (including static forwards and the registry state across a restart), persistence backends (`file`, `redb`, `none`), the import of JSON files into redb, prompts, enable and disable of entries, evaluator revisions, MCP error responses, server info, and the CLI for namespaces, forwards, evaluators and skill installation | [Test MCP server](../fixtures/test-mcp-server.md); the `wanaku` CLI for the `*CliITCase` classes |
 | `mcp-forwarding-tests` | MCP forwarding to an upstream MCP server, upstream errors, and header forwarding | [Test MCP server](../fixtures/test-mcp-server.md). The module sets `wanaku.test.server.forward-headers=Authorization`. |
 | `resources-tests` | Resources and resource templates through MCP | [Test MCP server](../fixtures/test-mcp-server.md) |
-| `governance-tests` | Action policies, LLM and OPA evaluators, posture modes, startup validation and the audit trail | See [Governance tests](governance.md) |
+| `governance-tests` | Action policies, LLM and OPA evaluators, posture modes, startup validation, the trusted request identity and the audit trail | See [Governance tests](governance.md) |
 | `camel-integration-capability-tests` | Camel Integration Capability tools in the default and a custom namespace, and through the CLI | See [CIC tests](camel-integration-capability.md) |
 | `semantic-router-tests` | Semantic routing through Wanaku, audit delivery, and the `wanaku cloud run semantic` CLI | See [Semantic router tests](semantic-router.md) |
 | `a2a-tests` | The managed A2A JSON-RPC proxy | See [A2A proxy tests](a2a.md) |
@@ -32,13 +32,8 @@ To run one class, see [Run the tests](run-locally.md#run-the-tests).
 ## Persistence tests
 
 `PersistenceBackendITCase` tests the selection of the backend, recovery after SIGKILL, failed writes, concurrent
-changes and invalid stores. `RedbImportITCase` runs the offline importer. It looks for the importer at
-`examples/wanaku-import`, next to the server binary. If the importer is not there, the import tests skip. Build it in
-the Wanaku checkout:
-
-```bash
-cargo build -p wanaku-server --example wanaku-import
-```
+changes and invalid stores. `RedbImportITCase` runs the offline import command of the server binary
+(`wanaku-server import`).
 
 ## Next steps
 

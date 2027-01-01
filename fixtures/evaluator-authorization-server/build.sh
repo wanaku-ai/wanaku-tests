@@ -19,7 +19,9 @@ entry_point="$bin_dir/wanaku-evaluator-authorization-server.rs"
 (set -o noclobber; > "$entry_point")
 trap 'rm -f -- "$entry_point"' EXIT
 
-sed 's/App::build(\&settings, resources)/App::build_with_filters(\&settings, resources, test_namespace_grants::register)/' "$main" > "$entry_point"
+# The entry point is one directory below main.rs, so its module files need an explicit path.
+sed -e 's/App::build(\&settings, resources)/App::build_with_filters(\&settings, resources, test_namespace_grants::register)/' \
+    -e 's|^mod \([a-z_]*\);$|#[path = "../\1.rs"]\n&|' "$main" > "$entry_point"
 cat "$fixture_dir/adapter.rs" >> "$entry_point"
 
 cargo build --locked --bin wanaku-evaluator-authorization-server

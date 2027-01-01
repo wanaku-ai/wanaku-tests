@@ -10,11 +10,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,29 +20,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 /** Offline import of JSON files into redb, from wanaku-ai/wanaku#2427. */
 @Timeout(120)
 class RedbImportITCase extends PersistenceTestBase {
-    private static final Logger LOG = LoggerFactory.getLogger(RedbImportITCase.class);
 
     @TempDir
     Path temporaryDirectory;
-
-    private Path importer;
-
-    @BeforeEach
-    void requireImporter() {
-        // Cargo puts the example next to the server binary.
-        importer = config.getServerBinaryPath().resolveSibling("examples").resolve("wanaku-import");
-        if (!Files.isExecutable(importer)) {
-            LOG.warn("Skipping redb import tests: importer unavailable at {}", importer);
-        }
-        assumeThat(Files.isExecutable(importer))
-                .as("The importer must be built at %s", importer)
-                .isTrue();
-    }
 
     @Test
     @DisplayName("An import restores every JSON store, keeps the sources, and refuses a second run")
@@ -164,13 +145,14 @@ class RedbImportITCase extends PersistenceTestBase {
     }
 
     private ImportResult runImporter(Path directory, String... options) throws Exception {
-        List<String> command = new ArrayList<>(List.of(importer.toString(), directory.toString()));
+        List<String> command =
+                new ArrayList<>(List.of(config.getServerBinaryPath().toString(), "import", directory.toString()));
         command.addAll(List.of(options));
         // The importer prints at most one short diagnostic, so the pipe cannot fill before it exits.
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         if (!process.waitFor(EXIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
             process.destroyForcibly().waitFor();
-            throw new IllegalStateException("wanaku-import did not exit within " + EXIT_TIMEOUT);
+            throw new IllegalStateException("wanaku-server import did not exit within " + EXIT_TIMEOUT);
         }
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return new ImportResult(process.exitValue(), output);
