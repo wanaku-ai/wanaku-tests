@@ -90,6 +90,18 @@ mvn verify -pl governance-tests -am -Dit.test='EvaluatorMetadataITCase' -Dfailsa
   -Dwanaku.test.server.binary=/path/to/wanaku/target/debug/wanaku-server
 ```
 
+## Run the evaluator detail tests
+
+`EvaluatorOperationalDetailITCase` tests the management data that the evaluator detail page of the Admin UI shows. It
+checks the WASM failure counters and `collected_since` in the metrics, and the `evaluator` and `failure` filters of the
+audit events. The WAT processors complete, trap or loop, so the tests need no separate WASM compiler. The Playwright
+suite of Wanaku tests the page itself.
+
+```bash
+mvn verify -pl governance-tests -am -Dit.test='EvaluatorOperationalDetailITCase' -Dfailsafe.failIfNoSpecifiedTests=false \
+  -Dwanaku.test.server.binary=/path/to/wanaku/target/debug/wanaku-server
+```
+
 ## Run the OPA tests
 
 The OPA tests need a Wanaku Server with the OPA evaluator, its `opa_allow_action.wasm`, and a native OPA binary.
