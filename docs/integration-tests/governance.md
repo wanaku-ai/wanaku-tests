@@ -1,8 +1,8 @@
 # Governance tests
 
 The `governance-tests` module tests the governance pipeline of the Wanaku Server: action policies, the LLM and OPA
-evaluators, posture modes, startup validation and the audit trail. Each test starts its own Wanaku Server with the
-configuration that it needs, so the module does not support an external server.
+evaluators, posture modes, startup validation, the trusted request identity and the audit trail. Each test starts its
+own Wanaku Server with the configuration that it needs, so the module does not support an external server.
 
 ## Prerequisites
 
@@ -77,6 +77,24 @@ mvn verify -pl governance-tests -am -Dit.test='WasmToolHandlerITCase' -Dfailsafe
 
 These scenarios skip on older servers that do not expose the handler management API. On source builds with the
 handler feature, CI requires every scenario to run and pass.
+
+## Run the request identity tests
+
+`RequestIdentityITCase` tests the trusted request identity on the MCP, A2A, inference and management listeners. It
+sends the headers that oauth2-proxy sets, and does not start an oauth2-proxy or a Keycloak. All requests come from
+loopback, so `identity.trusted_proxies` decides if the test is the trusted proxy or a caller that forges the headers.
+
+The tests cover attribution in audit events and revisions, forged and missing identities, invalid proxy values, header
+removal, `authRequired` on ordinary and virtual namespaces, redaction of the actor, nested WASM calls, and startup
+validation. `IdentityUpstream` is the upstream of all the proxied listeners.
+
+```bash
+mvn verify -pl governance-tests -am -Dit.test='RequestIdentityITCase' -Dfailsafe.failIfNoSpecifiedTests=false \
+  -Dwanaku.test.server.binary=/path/to/wanaku/target/debug/wanaku-server
+```
+
+The tests fail on a server that does not have the `identity` section
+([wanaku#2464](https://github.com/wanaku-ai/wanaku/pull/2464)).
 
 ## Run the evaluator metadata tests
 
