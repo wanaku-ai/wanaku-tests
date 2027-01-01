@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
@@ -40,6 +41,8 @@ class ConnectorStartupValidationITCase {
             """;
     private static final String ADDRESS = "https://example.com/mcp";
     private static final String UNKNOWN_VERSION = "selects an unknown profile version";
+    private static final String LISTENER_WARNING = "startup listener configuration warning";
+    private static final String UNDECLARED_BOUNDARY = "listeners without a declared authentication boundary";
 
     private TestConfiguration config;
     private WanakuServerManager server;
@@ -103,37 +106,46 @@ class ConnectorStartupValidationITCase {
                 .doesNotContain("submitted-invalid-choice");
     }
 
-    static Stream<Arguments> bindAddresses() {
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1:8080", "[::1]:8080", "[::ffff:127.0.0.1]:8080"})
+    void loopbackManagementBindNeedsNoDeclaration(String address) throws Exception {
+        // The listener check precedes connector validation, which stops startup before any socket is opened.
+        prepareUndeclaredManagementBind(address);
+
+        assertThat(rejectedStartupLog("bind-loopback"))
+                .contains("connector_instances[0]", UNKNOWN_VERSION)
+                .doesNotContain(LISTENER_WARNING, UNDECLARED_BOUNDARY);
+    }
+
+    static Stream<Arguments> exposedBindAddresses() {
         return Stream.of(
-                Arguments.of("bind-ipv4-loopback", "127.0.0.1:8080", null),
-                Arguments.of("bind-mapped-ipv4-loopback", "[::ffff:127.0.0.1]:8080", null),
                 Arguments.of("bind-ipv4-wildcard", "0.0.0.0:8080", "unacknowledged_non_loopback"),
                 Arguments.of("bind-ipv6-wildcard", "[::]:8080", "unacknowledged_non_loopback"),
                 Arguments.of("bind-hostname", "example.invalid:8080", "unacknowledged_hostname_bind"),
+                Arguments.of("bind-hostname-underscore", "my_host:8080", "unacknowledged_hostname_bind"),
                 Arguments.of("bind-port-out-of-range", "127.0.0.1:65536", "invalid_listener_address"));
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("bindAddresses")
-    void reportsManagementBindDiagnostics(String scenario, String address, String diagnostic) throws Exception {
-        // Listener diagnostics precede connector validation, which stops startup before any socket is opened.
+    @MethodSource("exposedBindAddresses")
+    void undeclaredManagementBindStopsStartupBeforeConnectorValidation(
+            String scenario, String address, String diagnostic) throws Exception {
+        prepareUndeclaredManagementBind(address);
+
+        String log = rejectedStartupLog(scenario);
+        assertThat(log)
+                .contains(UNDECLARED_BOUNDARY, "wanaku-management (" + address + ")")
+                .doesNotContain(UNKNOWN_VERSION);
+        assertThat(log.lines())
+                .filteredOn(line -> line.contains(LISTENER_WARNING))
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains(diagnostic, "wanaku-management", address));
+    }
+
+    private void prepareUndeclaredManagementBind(String address) {
         prepare(PROFILE.formatted(2, ADDRESS, "{tier: premium}"));
         server.addEnvironmentVariable("WANAKU_MGMT_LISTEN", address);
         server.addEnvironmentVariable("WANAKU_AUTH_BOUNDARY", "");
-
-        String log = rejectedStartupLog(scenario);
-        assertThat(log).contains("connector_instances[0]", UNKNOWN_VERSION);
-        assertThat(log.lines())
-                .filteredOn(line ->
-                        line.contains("startup listener configuration warning") && line.contains("wanaku-management"))
-                .satisfies(lines -> {
-                    if (diagnostic == null) {
-                        assertThat(lines).isEmpty();
-                    } else {
-                        assertThat(lines).singleElement().satisfies(line -> assertThat(line)
-                                .contains(diagnostic, address));
-                    }
-                });
     }
 
     private void prepare(String connectorConfig) {

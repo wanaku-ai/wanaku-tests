@@ -64,7 +64,8 @@ public class WanakuServerManager extends ProcessManager {
 
         LOG.debug("Wanaku server prepared with management port {} and MCP port {}", mgmtPort, mcpPort);
 
-        addEnvironmentVariable("WANAKU_MGMT_LISTEN", "0.0.0.0:" + mgmtPort);
+        // Loopback binds need no WANAKU_AUTH_BOUNDARY declaration (wanaku-ai/wanaku#2463).
+        addEnvironmentVariable("WANAKU_MGMT_LISTEN", "127.0.0.1:" + mgmtPort);
         String persistenceBackend = config.isPersistenceEnabled() ? config.getPersistenceBackend() : "none";
         if (persistenceBackend != null) {
             addEnvironmentVariable("WANAKU_PERSIST_BACKEND", persistenceBackend);
@@ -250,7 +251,7 @@ public class WanakuServerManager extends ProcessManager {
         List<String> lines = new ArrayList<>(List.of(
                 "listeners:",
                 "  - name: mcp",
-                "    address: \"0.0.0.0:" + mcpPort + "\"",
+                "    address: \"127.0.0.1:" + mcpPort + "\"",
                 "    filter_chains: [mcp_router]",
                 "",
                 "filter_chains:",
@@ -270,7 +271,7 @@ public class WanakuServerManager extends ProcessManager {
 
         if (config.isA2aEnabled()) {
             lines.add(1, "  - name: a2a");
-            lines.add(2, "    address: \"0.0.0.0:" + a2aPort + "\"");
+            lines.add(2, "    address: \"127.0.0.1:" + a2aPort + "\"");
             lines.add(3, "    filter_chains: [a2a_proxy]");
         }
 
@@ -339,6 +340,10 @@ public class WanakuServerManager extends ProcessManager {
         if (config.isA2aEnabled()) {
             lines.add(a2aFilterChain());
         }
+
+        // The default log queue is not flushed when the server rejects its configuration and exits, so
+        // the last log lines can be lost. Write them synchronously.
+        lines.addAll(List.of("runtime:", "  logging:", "    non_blocking: false", ""));
 
         lines.addAll(List.of("insecure_options:", "  skip_pipeline_validation: true", ""));
 

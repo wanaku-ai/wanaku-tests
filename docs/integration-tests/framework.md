@@ -38,6 +38,8 @@ configuration instead of the shared server.
   [What the workflow builds](run-in-github-ci.md#what-the-workflow-builds)).
 - It sets environment variables such as `WANAKU_MGMT_LISTEN`, `WANAKU_PERSIST_BACKEND` and, when set,
   `WANAKU_FORWARD_HEADERS`.
+- It binds every listener to `127.0.0.1`. The server refuses to start with another address unless
+  `WANAKU_AUTH_BOUNDARY` is set. `StartupBoundaryITCase` tests these rules.
 - It waits until `GET /healthz` on the management port answers.
 
 The server has no authentication, so the clients do not send an access token.

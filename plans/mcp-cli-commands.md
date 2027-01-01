@@ -253,7 +253,7 @@ case "${WANAKU_SERVER_MODE}" in
     export WANAKU_SERVER_URL="http://localhost:${WANAKU_SERVER_MGMT_PORT}"
     export WANAKU_MCP_BASE_URL="http://localhost:8081"
     export WANAKU_SERVER_LOG="${WANAKU_SERVER_DATA_DIR}/wanaku-server.log"
-    WANAKU_MGMT_LISTEN="0.0.0.0:${WANAKU_SERVER_MGMT_PORT}" \
+    WANAKU_MGMT_LISTEN="127.0.0.1:${WANAKU_SERVER_MGMT_PORT}" \
     WANAKU_PERSIST_BACKEND=file WANAKU_PERSIST_PATH="${WANAKU_SERVER_DATA_DIR}" \
       "${WANAKU_SERVER_BIN}" --wanaku-config "${WANAKU_SERVER_CONFIG}" \
       < /dev/null > "${WANAKU_SERVER_LOG}" 2>&1 &
@@ -971,7 +971,7 @@ else
     || echo "FAIL [6.2]: registry.json missing in ${WANAKU_SERVER_DATA_DIR}"
   kill -TERM "${WANAKU_SERVER_PID}" 2>/dev/null || true
   wait "${WANAKU_SERVER_PID}" 2>/dev/null || true
-  WANAKU_MGMT_LISTEN="0.0.0.0:${WANAKU_SERVER_MGMT_PORT}" \
+  WANAKU_MGMT_LISTEN="127.0.0.1:${WANAKU_SERVER_MGMT_PORT}" \
   WANAKU_PERSIST_BACKEND=file WANAKU_PERSIST_PATH="${WANAKU_SERVER_DATA_DIR}" \
     "${WANAKU_SERVER_BIN}" --wanaku-config "${WANAKU_SERVER_CONFIG}" \
     < /dev/null >> "${WANAKU_SERVER_LOG}" 2>&1 &
